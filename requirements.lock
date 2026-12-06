@@ -1,0 +1,42 @@
+# Core dependencies - fully pinned
+# Built for Python 3.11, CUDA 12.1 (Turing sm_75)
+# Install with: pip install --no-deps -r requirements.lock
+
+# Standard library only for deterministic core
+# LLM runtime
+llama-cpp-python==0.3.12
+
+# Text processing
+regex==2024.11.6
+rapidfuzz==3.12.1
+
+# Data structures
+pydantic==2.10.6
+pydantic-settings==2.6.1
+
+# BM25 / search
+rank-bm25==0.2.2
+
+# Git
+GitPython==3.1.43
+
+# AST / parsing
+tree-sitter==0.23.2
+tree-sitter-python==0.23.2
+tree-sitter-javascript==0.23.2
+tree-sitter-java==0.23.2
+tree-sitter-cpp==0.23.2
+
+# Utilities
+pyyaml==6.0.2
+tqdm==4.67.1
+psutil==6.1.1
+
+# Testing
+pytest==8.3.4
+pytest-asyncio==0.24.0
+hypothesis==6.102.1
+
+# Type checking
+mypy==1.14.1
+types-regex==2024.11.6.0
