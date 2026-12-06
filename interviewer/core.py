@@ -10,18 +10,21 @@ from typing import Dict, List, Any, Optional
 from interviewer.types import (
     Brief, Suggestion, Assessment, Notes, Report, Ranking,
     StartParams, InterviewMode, Area, TurnRecord, Verdict,
+)
+from interviewer.evidence import (
     make_code_evidence, make_commit_evidence, make_build_evidence,
     make_answer_evidence, make_resume_evidence, make_job_description_evidence,
+    validate_brief, validate_report,
 )
 from interviewer.resume import parse_resume, match_projects_to_repos
-from interviewer.jd import parse_job_description, get_requirement_objects
+from interviewer.jd import parse_job_description
 from interviewer.repo import (
     extract_git_facts, build_code_map, build_retrieval_index,
     parse_build_info, BuildInfo, GitFacts, CodeMap, RetrievalIndex,
 )
 from interviewer.verify import verify_claim, rank_projects_by_relevance
 from interviewer.plan import create_interview_plan, PlanContext, QuestionPlan
-from interviewer.questions import instantiate_question, generate_follow_up
+from interviewer.questions import instantiate_question
 from interviewer.judge import grade_answer
 from interviewer.notes import NotesStore
 from interviewer.verdict import (
@@ -30,7 +33,6 @@ from interviewer.verdict import (
 )
 from interviewer.rank import rank_candidates
 from interviewer.trust import sanitize_injection, create_claims_only_view
-from interviewer.evidence import validate_brief, validate_report
 from interviewer.metrics import get_metrics
 
 
@@ -141,7 +143,9 @@ class InterviewerSystem:
                     })
                     
                     # Record heuristic for claim verification
-                    self.heuristics.record("H5_test_count_tolerance", "claim_verified" if result.status == "verified" else result.status)
+                    status_str = "claim_verified" if result.status == "verified" else result.status
+                    verdict_str = "verified" if result.status == "verified" else ("contradicted" if result.status == "contradicted" else "unverifiable")
+                    self.heuristics.record("H5_test_count_tolerance", status_str, 0.20, verdict_str)
                     
                     # Update notes
                     self.notes_store.update_from_claim_verification(
@@ -333,24 +337,26 @@ class InterviewerSystem:
         
         if repo_name and repo_name in self.git_facts_map:
             gf = self.git_facts_map[repo_name]
+            head_commit = gf.head_commit if len(gf.head_commit) >= 7 else None
             
             # Commit count statement
+            evidence = [make_commit_evidence(repo_name, head_commit)] if head_commit else []
             statements.append({
                 "text": f"Repository has {gf.commit_count} commits on main.",
-                "evidence": [make_commit_evidence(repo_name, "HEAD")],
+                "evidence": evidence,
             })
             
             # Author count
             statements.append({
                 "text": f"Repository has {len(gf.authors)} author(s).",
-                "evidence": [make_commit_evidence(repo_name, "HEAD")],
+                "evidence": evidence,
             })
             
             # Test counts
             if gf.test_counts.get("test_functions", 0) > 0:
                 statements.append({
                     "text": f"Repository has {gf.test_counts['test_functions']} test functions in {gf.test_counts['test_files']} test files.",
-                    "evidence": [make_commit_evidence(repo_name, "HEAD")],
+                    "evidence": evidence,
                 })
         
         # Verified claims as statements

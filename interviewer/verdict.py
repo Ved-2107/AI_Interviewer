@@ -167,7 +167,9 @@ def compute_project_verdict(
     
     # Add git evidence
     if git_facts and identity_resolved:
-        evidence.append({"type": "commit", "repo": repo_name or "", "commit": "HEAD"})
+        head_commit = git_facts.head_commit if git_facts and len(git_facts.head_commit) >= 7 else None
+        if head_commit:
+            evidence.append({"type": "commit", "repo": repo_name or "", "commit": head_commit})
     
     # Verdict logic (D4: asymmetric)
     if independent_contradictions >= 2:

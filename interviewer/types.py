@@ -205,6 +205,7 @@ class GitFacts:
     first_commit_date: str
     last_commit_date: str
     largest_commit_share: float
+    head_commit: str
     commit_messages: List[Dict[str, Any]]
     blame_share: Dict[str, float]
     test_counts: Dict[str, int]

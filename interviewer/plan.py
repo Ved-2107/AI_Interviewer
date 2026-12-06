@@ -3,7 +3,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Set
-from interviewer.types import QuestionPlan, Area, ParsedJD, GitFacts, CodeMap
+from interviewer.types import QuestionPlan, Area, ParsedJD, GitFacts, CodeMap, AnswerKeyFact
 from interviewer.repo import RetrievalIndex
 
 

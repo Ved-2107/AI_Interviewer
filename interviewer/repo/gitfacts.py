@@ -34,7 +34,10 @@ def get_commit_count(repo_path: str) -> int:
 
 
 def get_head_commit(repo_path: str) -> str:
-    return run_git(repo_path, "rev-parse", "main")
+    try:
+        return run_git(repo_path, "rev-parse", "main")
+    except Exception:
+        return ""
 
 
 def get_authors(repo_path: str) -> Dict[str, Dict[str, Any]]:
@@ -301,6 +304,7 @@ def extract_git_facts(repo_path: str, repo_name: str, candidate_name: str = "", 
     commit_count = get_commit_count(repo_path)
     authors = get_authors(repo_path)
     first_date, last_date = get_commit_dates(repo_path)
+    head_commit = get_head_commit(repo_path) or ""
     largest_share = get_largest_commit_share(repo_path)
     commit_messages = get_commit_messages(repo_path)
     blame_share = get_blame_share(repo_path, candidate_name, candidate_email) if candidate_name else {}
@@ -314,6 +318,7 @@ def extract_git_facts(repo_path: str, repo_name: str, candidate_name: str = "", 
         authors=authors,
         first_commit_date=first_date,
         last_commit_date=last_date,
+        head_commit=head_commit,
         largest_commit_share=largest_share,
         commit_messages=commit_messages,
         blame_share=blame_share,

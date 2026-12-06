@@ -29,6 +29,13 @@ class ClaimCheckResult:
     details: str = ""
 
 
+def _make_commit_evidence_safe(repo_name: str, commit: str) -> Optional[Evidence]:
+    """Create commit evidence only if commit hash is valid (>= 7 chars)."""
+    if commit and len(commit) >= 7:
+        return {"type": "commit", "repo": repo_name, "commit": commit}
+    return None
+
+
 def verify_claim(
     claim: str,
     project_name: str,
@@ -138,16 +145,18 @@ def verify_counted_claim(
         
         if claimed is not None:
             diff = abs(claimed - actual) / max(claimed, 1)
+            ev = _make_commit_evidence_safe(git_facts.repo_name, git_facts.head_commit)
+            evidence = [ev] if ev else []
             if diff <= H5_TEST_COUNT_TOLERANCE:
                 return (
                     ClaimStatus.VERIFIED,
-                    [make_commit_evidence(git_facts.repo_name, git_facts.authors.get("", {}).get("commit", ""))],
+                    evidence,
                     f"Claimed {claimed} tests, found {actual} test functions (diff {diff:.1%})"
                 )
             else:
                 return (
                     ClaimStatus.CONTRADICTED,
-                    [make_commit_evidence(git_facts.repo_name, "")],
+                    evidence,
                     f"Claimed {claimed} tests, found {actual} test functions (diff {diff:.1%} > {H5_TEST_COUNT_TOLERANCE:.1%})"
                 )
         else:
@@ -212,9 +221,11 @@ def verify_feature_claim(
     if git_facts:
         for msg in git_facts.commit_messages:
             if any(kw.lower() in msg["subject"].lower() for kw in keywords):
+                ev = _make_commit_evidence_safe(git_facts.repo_name, msg["commit"])
+                evidence = [ev] if ev else []
                 return (
                     ClaimStatus.VERIFIED,
-                    [make_commit_evidence(git_facts.repo_name, msg["commit"])],
+                    evidence,
                     f"Found commit referencing claim: {msg['subject']}"
                 )
     
@@ -272,23 +283,26 @@ def verify_contribution_claim(
     # Check for "complete/whole/entire" claims
     strong_ownership = any(kw in claim_lower for kw in ['complete', 'whole', 'entire', 'full', 'all', 'single-handedly'])
     
+    ev = _make_commit_evidence_safe(git_facts.repo_name, git_facts.head_commit)
+    evidence = [ev] if ev else []
+    
     if strong_ownership and author_share < H2_AUTHORSHIP_SHARE_THRESHOLD:
         return (
             ClaimStatus.CONTRADICTED,
-            [make_commit_evidence(git_facts.repo_name, "")],
+            evidence,
             f"Claimed complete ownership but author share is {author_share:.1%} (threshold {H2_AUTHORSHIP_SHARE_THRESHOLD:.1%})"
         )
     
     if author_share > 0.5:
         return (
             ClaimStatus.VERIFIED,
-            [make_commit_evidence(git_facts.repo_name, "")],
+            evidence,
             f"Author share: {author_share:.1%} of commits, {author_line_share:.1%} of lines"
         )
     elif author_share > 0.1:
         return (
             ClaimStatus.VERIFIED,
-            [make_commit_evidence(git_facts.repo_name, "")],
+            evidence,
             f"Contributor with {author_share:.1%} of commits"
         )
     else:
@@ -311,9 +325,11 @@ def verify_date_claim(claim: str, git_facts: GitFacts) -> Optional[Tuple[ClaimSt
     last_commit = git_facts.last_commit_date
     
     if first_commit and last_commit:
+        ev = _make_commit_evidence_safe(git_facts.repo_name, git_facts.head_commit)
+        evidence = [ev] if ev else []
         return (
             ClaimStatus.VERIFIED,
-            [make_commit_evidence(git_facts.repo_name, "")],
+            evidence,
             f"Commit date range: {first_commit[:10]} to {last_commit[:10]}"
         )
     
@@ -331,16 +347,18 @@ def verify_build_claim(claim: str, build_info: Optional[BuildInfo]) -> Optional[
     if not any(kw in claim_lower for kw in build_keywords):
         return None
     
+    ev = _make_commit_evidence_safe(build_info.repo_name, build_info.repo_name)
+    # For build claims, use build evidence instead
     if build_info.status == "success":
         return (
             ClaimStatus.VERIFIED,
-            [make_build_evidence(build_info.repo_name)],
+            [{"type": "build", "repo": build_info.repo_name}],
             f"Build status: success (exit code {build_info.exit_codes.get('build', 'unknown')})"
         )
     else:
         return (
             ClaimStatus.CONTRADICTED,
-            [make_build_evidence(build_info.repo_name)],
+            [{"type": "build", "repo": build_info.repo_name}],
             f"Build status: failure (exit code {build_info.exit_codes.get('build', 'unknown')})"
         )
 
@@ -386,7 +404,7 @@ def rank_projects_by_relevance(
         else:
             # Combine project claims, README, file names, language
             text_parts = []
-            text_parts.extend(project.get("claims", []))
+            text_parts.extend([c.get("claim", "") for c in project.get("claims", [])])
             text_parts.extend(git_facts_map[repo_name].readme_claims)
             
             code_map = code_maps.get(repo_name)

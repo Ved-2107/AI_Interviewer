@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from typing import List, Dict, Optional, Any, Tuple
 from interviewer.types import (
     AnswerKeyFact, Judgment, Evidence, TurnRecord, Area,
-    make_answer_evidence, make_code_evidence
+)
+from interviewer.evidence import (
+    make_answer_evidence, make_code_evidence, validate_evidence
 )
 from interviewer.trust import sanitize_injection, detect_injection
-from interviewer.llm.runtime import LLMJudge, get_llm_judge
-from interviewer.evidence import validate_evidence
 
 
 # Heuristic thresholds

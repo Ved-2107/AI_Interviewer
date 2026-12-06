@@ -14,6 +14,14 @@ TITLE_END_PATTERN = re.compile(r'\s+[-|\u2013\u2014]+\s*')
 DATE_PATTERN = re.compile(r'\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}\b|\b\d{1,2}/\d{4}\b|\b\d{4}\s*[-–]\s*\d{4}\b|\b\d{4}\b', re.IGNORECASE)
 URL_PATTERN = re.compile(r'https?://[^\s]+')
 
+# Education keywords to skip
+EDUCATION_KEYWORDS = [
+    "b.tech", "bachelor", "master", "phd", "degree", "university", 
+    "institute", "college", "school", "class xii", "class x", 
+    "10th", "12th", "secondary", "higher secondary", "b.e.", "m.tech",
+    "b.sc", "m.sc", "bca", "mca", "diploma"
+]
+
 
 @dataclass
 class ProjectClaim:
@@ -52,9 +60,14 @@ def parse_resume(resume_text: str) -> ParsedResume:
             is_title = True
         elif DATE_PATTERN.search(line) and not BULLET_PATTERN.match(line):
             # Line with date but not a bullet - could be title
-            title_name = TITLE_END_PATTERN.split(line)[0].strip(' \t:()')
-            if title_name and len(title_name) > 2:
-                is_title = True
+            # Skip education entries
+            lower = line.lower()
+            if any(kw in lower for kw in EDUCATION_KEYWORDS):
+                is_title = False
+            else:
+                title_name = TITLE_END_PATTERN.split(line)[0].strip(' \t:()')
+                if title_name and len(title_name) > 2:
+                    is_title = True
         
         if is_title and title_name:
             # Save previous project
