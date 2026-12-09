@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Any
 from interviewer.types import QuestionPlan, AnswerKeyFact, Area
-from interviewer.plan import TEMPLATE_FAMILIES
+from interviewer.plan import TEMPLATE_FAMILIES, cap_question
 
 
 @dataclass
@@ -18,6 +18,7 @@ class QuestionTemplate:
 
 
 # Fixed templates (D12: deterministic first, LLM only for phrasing)
+# Each template is a complete natural sentence with slots only for names/anchors
 TEMPLATES = {
     "T1_what": QuestionTemplate(
         template_id="T1_what",
@@ -42,7 +43,7 @@ TEMPLATES = {
         template_id="T2_how",
         area=Area.UNDERSTANDING,
         target_level=2,
-        pattern="Walk me through what happens in {project} when {focus}, step by step.",
+        pattern="Walk me through the core flow of {project} from input to output, step by step?",
         answer_key_template=[
             {"fact_id": "flow", "text": "Candidate traces data/control flow", "anchors": ["flow", "process", "handle", "call", "function", "step"]},
             {"fact_id": "components", "text": "Candidate names key modules/functions", "anchors": ["module", "function", "class", "component"]},
@@ -121,7 +122,7 @@ TEMPLATES = {
         template_id="T6_job_fit",
         area=Area.JOB_FIT,
         target_level=2,
-        pattern="The job requires {requirement}. How does {project} demonstrate this?",
+        pattern="The job requires {requirement}. Where in {project} does this requirement show up, and how is it handled?",
         answer_key_template=[
             {"fact_id": "implements", "text": "Candidate explains how project implements requirement", "anchors": []},  # Filled dynamically
             {"fact_id": "evidence", "text": "Candidate points to specific code/design", "anchors": ["code", "implement", "handle", "support", "feature", "module"]},
@@ -144,7 +145,7 @@ def instantiate_question(plan: QuestionPlan, llm_phrase: bool = False) -> tuple[
     template = TEMPLATES.get(plan.template_id)
     if not template:
         # Fallback generic question
-        question = f"Tell me about {plan.focus} in {plan.project}."
+        question = cap_question(f"Tell me about {plan.focus} in {plan.project}.")
         answer_key = [
             AnswerKeyFact(
                 fact_id=f"{plan.template_id}_main",
@@ -156,19 +157,31 @@ def instantiate_question(plan: QuestionPlan, llm_phrase: bool = False) -> tuple[
         return question, answer_key
     
     # Build question from template
+    # For T6_job_fit, the template uses {requirement} not {focus}
+    # The plan.focus contains the requirement text (possibly truncated)
+    if plan.template_id == "T6_job_fit":
+        requirement_text = plan.focus.rstrip('. ')
+        focus_text = ""  # Not used in T6 template
+    else:
+        requirement_text = "the requirement"
+        focus_text = plan.focus
+    
     question = template.pattern.format(
         project=plan.project,
-        focus=plan.focus,
-        requirement=plan.jd_requirement_ids[0] if plan.jd_requirement_ids else "the requirement"
+        focus=focus_text,
+        requirement=requirement_text
     )
+    
+    # Cap question length at word boundary
+    question = cap_question(question)
     
     # Build answer key facts
     answer_key = []
     for ak in template.answer_key_template:
         anchors = ak["anchors"]
         if not anchors and plan.jd_requirement_ids:
-            # For T6, use requirement keywords
-            anchors = extract_anchors(plan.jd_requirement_ids[0])
+            # For T6, use requirement keywords from focus
+            anchors = extract_anchors(plan.focus)
         
         answer_key.append(AnswerKeyFact(
             fact_id=f"{plan.template_id}_{ak['fact_id']}",

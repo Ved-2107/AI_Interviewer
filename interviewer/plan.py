@@ -59,6 +59,36 @@ class PlanContext:
     candidate_name: str = ""
 
 
+MAX_QUESTION_LENGTH = 220
+
+
+def cap_question(text: str) -> str:
+    """Cap question at word boundary, ensure it ends with ?, max 220 chars."""
+    text = text.rstrip()
+    if text.endswith('?'):
+        text = text[:-1]
+    if len(text) <= MAX_QUESTION_LENGTH - 1:
+        return text + '?'
+    # Truncate at word boundary
+    truncated = text[:MAX_QUESTION_LENGTH - 1]
+    last_space = truncated.rfind(' ')
+    if last_space > MAX_QUESTION_LENGTH * 0.7:
+        truncated = truncated[:last_space]
+    return truncated.rstrip('. ') + '?'
+
+
+def cap_focus(text: str, max_len: int = 80) -> str:
+    """Cap focus text at word boundary for display purposes."""
+    text = text.rstrip()
+    if len(text) <= max_len:
+        return text
+    truncated = text[:max_len]
+    last_space = truncated.rfind(' ')
+    if last_space > max_len * 0.7:
+        truncated = truncated[:last_space]
+    return truncated.rstrip('. ') + '...'
+
+
 def create_interview_plan(ctx: PlanContext) -> List[QuestionPlan]:
     """Create a 10-question interview plan with multi-tagging."""
     plans = []
@@ -184,9 +214,10 @@ def make_t1_question(qid: int, project: Dict, ctx: PlanContext) -> QuestionPlan:
         if gf.readme_claims:
             evidence.append({"type": "commit", "repo": repo, "commit": "HEAD"})
     
+    # T1_what template doesn't use {focus}, so focus is just for plan display
     return QuestionPlan(
         area=Area.UNDERSTANDING,
-        focus=f"What {project['name']} does and its main purpose",
+        focus="Project purpose and entrypoint",
         project=project["name"],
         target_level=1,
         jd_requirement_ids=[],
@@ -217,9 +248,8 @@ def make_t2_question(qid: int, project: Dict, ctx: PlanContext, follow_up: bool 
         if cm.entrypoints:
             evidence.append({"type": "code", "repo": repo, "path": cm.entrypoints[0], "start_line": 1, "end_line": 50})
     
-    focus = f"Core flow of {project['name']} from input to output"
-    if follow_up:
-        focus += " (detail on specific component)"
+    # T2_how template doesn't use {focus} (complete sentence), T2_how_alt does
+    focus = "core data flow" if not follow_up else "specific component"
     
     return QuestionPlan(
         area=Area.UNDERSTANDING,
@@ -250,6 +280,7 @@ def make_t3_question(qid: int, project: Dict, ctx: PlanContext) -> QuestionPlan:
     repo = project.get("repo")
     evidence = []
     anchor_facts = []
+    focus_subject = "key design choices"
     
     if repo and repo in ctx.git_facts_map:
         gf = ctx.git_facts_map[repo]
@@ -258,14 +289,13 @@ def make_t3_question(qid: int, project: Dict, ctx: PlanContext) -> QuestionPlan:
             if msg["classification"] in ("instead_of", "refactor", "fix"):
                 evidence.append({"type": "commit", "repo": repo, "commit": msg["commit"]})
                 anchor_facts.append(msg["subject"])
-                if len(anchor_facts) >= 2:
+                if len(anchor_facts) >= 1:
+                    focus_subject = msg["subject"][:60]
                     break
-    
-    focus = f"Design rationale for {project['name']}: why key choices were made"
     
     return QuestionPlan(
         area=Area.DESIGN_REASONING,
-        focus=focus,
+        focus=focus_subject,
         project=project["name"],
         target_level=3,
         jd_requirement_ids=[],
@@ -298,18 +328,19 @@ def make_t4_question(qid: int, project: Dict, ctx: PlanContext) -> QuestionPlan:
         for f in list(cm.file_tree.keys())[:3]:
             evidence.append({"type": "code", "repo": repo, "path": f, "start_line": 1, "end_line": 50})
     
-    # Counterfactual constraints
+    # Counterfactual constraints (focus is a noun phrase; template: "If {focus} became a requirement for {project}...")
     constraints = [
-        "input becomes 10x larger",
-        "must survive a crash mid-write",
-        "add a second storage backend",
-        "support concurrent access",
-        "reduce memory usage by 50%",
+        "10x larger input",
+        "crash survival mid-write",
+        "a second storage backend",
+        "concurrent access support",
+        "50% memory reduction",
     ]
+    focus = constraints[qid % len(constraints)]
     
     return QuestionPlan(
         area=Area.DESIGN_REASONING,
-        focus=f"If {constraints[qid % len(constraints)]}, what would you change in {project['name']}?",
+        focus=focus,
         project=project["name"],
         target_level=4,
         jd_requirement_ids=[],
@@ -354,11 +385,19 @@ def make_t5_question(qid: int, project: Dict, ctx: PlanContext, follow_up: bool 
                     break
     
     if follow_up and anchor_commits:
-        focus = f"Walk me through how you fixed {anchor_commits[0]['subject'][:50]} in {project['name']}"
+        # T5_ownership template: "Walk me through how you {focus} in {project}."
+        # focus should be the action, e.g. "fixed the rendering bug"
+        focus = f"fixed {anchor_commits[0]['subject'][:50]}"
+        template_id = "T5_ownership"
     elif anchor_commits:
-        focus = f"What did you build first in {project['name']} and why?"
+        # T5_ownership_first template: "What did you build first in {project} and why did you start there?"
+        # This template doesn't use {focus}
+        focus = "initial implementation"
+        template_id = "T5_ownership_first"
     else:
-        focus = f"Which part of {project['name']} took you the longest to write?"
+        # T5_ownership_alt template: "Which part of {project} took you the longest to write, and why?"
+        focus = "the most time-consuming part"
+        template_id = "T5_ownership_alt"
     
     return QuestionPlan(
         area=Area.OWNERSHIP,
@@ -366,7 +405,7 @@ def make_t5_question(qid: int, project: Dict, ctx: PlanContext, follow_up: bool 
         project=project["name"],
         target_level=2,
         jd_requirement_ids=[],
-        template_id="T5_ownership",
+        template_id=template_id,
         answer_key=[
             AnswerKeyFact(
                 fact_id=f"q{qid}_personal",
@@ -395,9 +434,20 @@ def make_t6_question(qid: int, project: Dict, requirement: str, ctx: PlanContext
         for r in results:
             evidence.append({"type": "code", "repo": repo, "path": r["file"], "start_line": r["start_line"], "end_line": r["end_line"]})
     
+    # Truncate requirement at word boundary for focus display
+    req_short = requirement
+    if len(req_short) > 80:
+        req_short = req_short[:80]
+        last_space = req_short.rfind(' ')
+        if last_space > 60:
+            req_short = req_short[:last_space]
+        req_short += "..."
+    
+    # T6_job_fit template: "The job requires {requirement}. Where in {project} does this requirement show up, and how is it handled?"
+    # The requirement is passed separately, not via focus
     return QuestionPlan(
         area=Area.JOB_FIT,
-        focus=f"How does {project['name']} handle: {requirement[:80]}?",
+        focus=req_short,
         project=project["name"],
         target_level=2,
         jd_requirement_ids=[],
@@ -434,7 +484,7 @@ def make_t7_question(qid: int, project: Dict, ctx: PlanContext) -> QuestionPlan:
     
     return QuestionPlan(
         area=Area.UNDERSTANDING,
-        focus=f"What does {project['name']} print when run? (from build output)",
+        focus="Program output from build",
         project=project["name"],
         target_level=1,
         jd_requirement_ids=[],
