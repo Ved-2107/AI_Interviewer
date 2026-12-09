@@ -137,35 +137,81 @@ def verify_counted_claim(
     """Verify claims with specific numbers (test counts, etc.)."""
     claim_lower = claim.lower()
     
-    # Test count claims
+    # Test count claims - first check build run output for authoritative count
     test_match = re.search(r'(\d+)\s*(?:unit\s*)?tests?', claim_lower)
-    if test_match or 'test' in claim_lower and any(c.isdigit() for c in claim):
+    if test_match or ('test' in claim_lower and any(c.isdigit() for c in claim)):
         claimed = int(test_match.group(1)) if test_match else None
-        actual = git_facts.test_counts.get("test_functions", 0)
+        
+        # Method 1: Parse test count from build run output (most authoritative)
+        actual_from_run = None
+        run_evidence = []
+        if build_info and build_info.run_output:
+            run_output = build_info.run_output
+            # Pattern: "Ran N tests", "N passed", "N failed", "N tests run", "N test(s)"
+            patterns = [
+                r'[Rr]an\s+(\d+)\s+tests?',
+                r'^(\d+)\s+passed',
+                r'^(\d+)\s+failed',
+                r'^(\d+)\s+tests?\s+run',
+                r'(\d+)\s+test\(s\)',
+                r'OK\s*\((\d+)\s+tests?\)',
+                r'FAILED\s*\((\d+)\s+tests?\)',
+                r'tests?=(\d+)',
+                r'test\s+count[:\s]+(\d+)',
+            ]
+            for pattern in patterns:
+                match = re.search(pattern, run_output, re.MULTILINE | re.IGNORECASE)
+                if match:
+                    actual_from_run = int(match.group(1))
+                    # Create build evidence with the matching line
+                    lines = run_output.split('\n')
+                    for line in lines:
+                        if re.search(pattern, line, re.IGNORECASE):
+                            run_evidence = [{"type": "build", "repo": build_info.repo_name, "quote": line.strip()[:200]}]
+                            break
+                    break
+        
+        # Method 2: Fall back to counting test functions in code
+        actual_from_code = git_facts.test_counts.get("test_functions", 0)
+        code_evidence = []
+        if actual_from_code > 0:
+            ev = _make_commit_evidence_safe(git_facts.repo_name, git_facts.head_commit)
+            code_evidence = [ev] if ev else []
+        
+        # Decide which actual count to use
+        # Prefer run output if available (authoritative), otherwise use code count
+        if actual_from_run is not None:
+            actual = actual_from_run
+            evidence = run_evidence
+            evidence_source = "run output"
+        else:
+            actual = actual_from_code
+            evidence = code_evidence
+            evidence_source = "code analysis"
         
         if claimed is not None:
             diff = abs(claimed - actual) / max(claimed, 1)
-            ev = _make_commit_evidence_safe(git_facts.repo_name, git_facts.head_commit)
-            evidence = [ev] if ev else []
             if diff <= H5_TEST_COUNT_TOLERANCE:
                 return (
                     ClaimStatus.VERIFIED,
                     evidence,
-                    f"Claimed {claimed} tests, found {actual} test functions (diff {diff:.1%})"
+                    f"Claimed {claimed} tests, found {actual} tests ({evidence_source}, diff {diff:.1%})"
                 )
             else:
+                # Run output is authoritative - if it disagrees with claim, mark CONTRADICTED
+                # If only code analysis available and it disagrees, also CONTRADICTED
                 return (
                     ClaimStatus.CONTRADICTED,
                     evidence,
-                    f"Claimed {claimed} tests, found {actual} test functions (diff {diff:.1%} > {H5_TEST_COUNT_TOLERANCE:.1%})"
+                    f"Claimed {claimed} tests, found {actual} tests ({evidence_source}, diff {diff:.1%} > {H5_TEST_COUNT_TOLERANCE:.1%})"
                 )
         else:
             # Just mentions tests, verify tests exist
             if actual > 0:
                 return (
                     ClaimStatus.VERIFIED,
-                    [],
-                    f"Project has {actual} test functions"
+                    evidence,
+                    f"Project has {actual} tests ({evidence_source})"
                 )
     
     # Commit count claims
