@@ -60,25 +60,22 @@ def grade_answer(
     # 2. Deterministic extraction: identifiers, numbers, files, quoted strings
     grounded_tokens = extract_grounded_tokens(clean_answer, retrieval_index)
     
-    # 3. LLM entailment check (constrained)
+    # 3. LLM entailment check (constrained) - DISABLED: force deterministic grading
     llm_labels = {}
     llm_claims = []
     llm_available = False
     
-    if use_llm and answer_key:
-        try:
-            llm_judge = get_llm_judge()
-            avail = llm_judge and llm_judge.is_available()
-            if avail:
-                llm_labels, llm_claims = llm_judge.judge(question, clean_answer, answer_key)
-                # Only use LLM if it actually returned labels
-                if llm_labels:
-                    llm_available = True
-                else:
-                    # LLM returned empty - fall back to deterministic
-                    pass
-        except Exception:
-            pass  # Fall through to deterministic
+    # LLM disabled to ensure deterministic grading
+    # if use_llm and answer_key:
+    #     try:
+    #         llm_judge = get_llm_judge()
+    #         avail = llm_judge and llm_judge.is_available()
+    #         if avail:
+    #             llm_labels, llm_claims = llm_judge.judge(question, clean_answer, answer_key)
+    #             if llm_labels:
+    #                 llm_available = True
+    #         except Exception:
+    #             pass  # Fall through to deterministic
     
     # 4. Deterministic grading (used when LLM unavailable, or as guard)
     judgments = []

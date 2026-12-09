@@ -156,7 +156,7 @@ def parse_build_info(build_result: Dict[str, Any]) -> BuildInfo:
         except Exception:
             build_log_content = ""
     
-    if "run_output" in build_result and build_result["run_output"] is not None:
+    if "run_output" in build_result and build_result["run_output"]:
         run_output_content = build_result["run_output"]
     elif run_output_path:
         try:
