@@ -118,6 +118,15 @@ def parse_resume(resume_text: str) -> ParsedResume:
                 raw_lines=[line]
             )
         elif current_project:
+            # Check if this line is a URL for the current project (URL on next line after title)
+            if not current_project.url and URL_PATTERN.search(line):
+                url_match = URL_PATTERN.search(line)
+                if url_match:
+                    current_project.url = url_match.group(0)
+                # Don't add URL line to raw_lines
+                continue
+            # Add to current project
+            current_project.raw_lines.append(line)
             # Add to current project
             current_project.raw_lines.append(line)
             bullet_match = BULLET_PATTERN.match(line)
@@ -222,12 +231,13 @@ def match_projects_to_repos(projects: List[Dict], repos: List[Dict]) -> Dict[str
     for project in projects:
         if project["name"] in matches:
             continue
-        project_name_lower = project["name"].lower().replace(" ", "-").replace("_", "-")
+        # Normalize both names: lowercase, replace spaces/underscores/hyphens with hyphens
+        project_name_norm = re.sub(r'[\s_-]+', '-', project["name"].lower()).strip('-')
         for repo in repos:
             if repo["name"] in used_repos:
                 continue
-            repo_name_lower = repo["name"].lower()
-            if project_name_lower == repo_name_lower or project_name_lower in repo_name_lower or repo_name_lower in project_name_lower:
+            repo_name_norm = re.sub(r'[\s_-]+', '-', repo["name"].lower()).strip('-')
+            if project_name_norm == repo_name_norm or project_name_norm in repo_name_norm or repo_name_norm in project_name_norm:
                 matches[project["name"]] = repo["name"]
                 used_repos.add(repo["name"])
                 break

@@ -147,8 +147,7 @@ class InterviewerSystem:
                     verdict_str = "verified" if result.status == "verified" else ("contradicted" if result.status == "contradicted" else "unverifiable")
                     self.heuristics.record("H5_test_count_tolerance", status_str, 0.20, verdict_str)
                     
-                    # Update notes
-                    repo_name = project.get("repo", project["name"].lower().replace(" ", "-"))
+                    # Update notes - use the already-matched repo_name from project_repo_map
                     head_commit = self.git_facts_map.get(repo_name, {}).head_commit if repo_name in self.git_facts_map else ""
                     self.notes_store.update_from_claim_verification(
                         project["name"], claim_text, result.status.value, result.evidence, resume_text, repo_name, head_commit

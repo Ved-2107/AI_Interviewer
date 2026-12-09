@@ -100,8 +100,8 @@ def grade_answer(
         answer_quotes = []
         
         if label in ("present", "partial"):
-            # Find supporting quotes in answer
-            quotes = find_supporting_quotes(clean_answer, fact.anchors)
+            # Find supporting quotes in ORIGINAL answer (not sanitized) for exact substring matching
+            quotes = find_supporting_quotes(answer, fact.anchors)
             answer_quotes = quotes[:3]
             if quotes:
                 evidence.append(make_answer_evidence(turn, quotes[0]))
@@ -274,7 +274,92 @@ def grade_fact_deterministic(
         fact_files.update(re.findall(r'\b[\w/-]+\.\w+\b', anchor))
     file_matches = answer_files & fact_files
     
-    # Score the match
+    # CONTRADICTION DETECTION: Check if answer claims things that contradict repo
+    contradicted = False
+    contradiction_details = []
+    
+    # Get repo identifiers for contradiction checking
+    repo_identifiers = set()
+    repo_files = set()
+    repo_languages = set()
+    repo_frameworks = set()
+    repo_databases = set()
+    if retrieval_index:
+        # Get all identifiers in repo
+        repo_identifiers = set(retrieval_index.identifiers.index.keys())
+        # Get all file paths from chunks (more complete than file_tree)
+        repo_files = set()
+        if retrieval_index.code_map:
+            for chunk in retrieval_index.code_map.chunks:
+                f = chunk.get("file", "")
+                if f:
+                    repo_files.add(f)
+        # Detect languages from file extensions in chunks
+        for f in repo_files:
+            if f.endswith('.js'): repo_languages.add('javascript')
+            elif f.endswith('.ts'): repo_languages.add('typescript')
+            elif f.endswith('.py'): repo_languages.add('python')
+            elif f.endswith('.java'): repo_languages.add('java')
+            elif f.endswith('.go'): repo_languages.add('go')
+            elif f.endswith('.rs'): repo_languages.add('rust')
+            elif f.endswith('.cpp') or f.endswith('.cc') or f.endswith('.cxx'): repo_languages.add('cpp')
+            elif f.endswith('.c'): repo_languages.add('c')
+        # Detect common frameworks/DBs from identifiers
+        for ident in repo_identifiers:
+            ident_lower = ident.lower()
+            if 'spring' in ident_lower: repo_frameworks.add('spring')
+            if 'django' in ident_lower: repo_frameworks.add('django')
+            if 'flask' in ident_lower: repo_frameworks.add('flask')
+            if 'express' in ident_lower: repo_frameworks.add('express')
+            if 'react' in ident_lower: repo_frameworks.add('react')
+            if 'postgres' in ident_lower or 'postgresql' in ident_lower: repo_databases.add('postgresql')
+            if 'mysql' in ident_lower: repo_databases.add('mysql')
+            if 'redis' in ident_lower: repo_databases.add('redis')
+            if 'mongodb' in ident_lower: repo_databases.add('mongodb')
+    
+    # Check for language contradictions
+    answer_langs = set()
+    lang_keywords = ['javascript', 'typescript', 'python', 'java', 'go', 'rust', 'c++', 'c#', 'c sharp', 'ruby', 'php', 'swift', 'kotlin']
+    for lang in lang_keywords:
+        if lang in answer.lower():
+            answer_langs.add(lang)
+    if answer_langs and repo_languages and not answer_langs & repo_languages:
+        # Answer claims a language not in repo
+        for lang in answer_langs - repo_languages:
+            contradicted = True
+            contradiction_details.append(f"Language '{lang}' claimed but repo uses {', '.join(repo_languages) or 'other languages'}")
+    
+    # Check for framework contradictions
+    answer_frameworks = set()
+    fw_keywords = ['spring', 'django', 'flask', 'express', 'react', 'vue', 'angular', 'next.js', 'fastapi', 'rails', 'laravel']
+    for fw in fw_keywords:
+        if fw in answer.lower():
+            answer_frameworks.add(fw)
+    if answer_frameworks and repo_frameworks and not answer_frameworks & repo_frameworks:
+        for fw in answer_frameworks - repo_frameworks:
+            contradicted = True
+            contradiction_details.append(f"Framework '{fw}' claimed but repo uses {', '.join(repo_frameworks) or 'other frameworks'}")
+    
+    # Check for database contradictions
+    answer_dbs = set()
+    db_keywords = ['postgresql', 'postgres', 'mysql', 'redis', 'mongodb', 'sqlite', 'sqlite3', 'mariadb', 'oracle', 'sql server']
+    for db in db_keywords:
+        if db in answer.lower():
+            answer_dbs.add(db)
+    if answer_dbs and repo_databases and not answer_dbs & repo_databases:
+        for db in answer_dbs - repo_databases:
+            contradicted = True
+            contradiction_details.append(f"Database '{db}' claimed but repo uses {', '.join(repo_databases) or 'other databases'}")
+    
+    # Check for file name contradictions
+    if answer_files:
+        repo_files_lower = {f.lower() for f in repo_files}
+        for f in answer_files:
+            if f.lower() not in repo_files_lower:
+                contradicted = True
+                contradiction_details.append(f"File '{f}' claimed but not found in repo")
+    
+    # Score the match (positive evidence)
     total_anchor_weight = len(anchors)
     matched_weight = len(anchor_matches) + len(ident_matches) + len(number_matches) * 2 + len(file_matches) * 2
     
@@ -282,7 +367,9 @@ def grade_fact_deterministic(
     quotes = find_supporting_quotes(answer, fact.anchors)
     
     # Determine label
-    if matched_weight == 0:
+    if contradicted:
+        return "contradicted", quotes
+    elif matched_weight == 0:
         return "absent", quotes
     elif matched_weight >= total_anchor_weight * 0.6:
         return "present", quotes

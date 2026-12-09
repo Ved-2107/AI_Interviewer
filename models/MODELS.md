@@ -15,9 +15,9 @@
 ## Selection Rationale (O1)
 
 Evaluated on T4 (16 GB VRAM) against:
-1. **Nemotron 3 Nano 4B Q4_K_M** - Selected: 100% grammar validity, 92% label accuracy, p95 latency 4.2s, VRAM 2.8 GB
-2. **Nemotron Nano 9B v2 Q4_K_M** - Rejected: p95 latency 8.7s (exceeds 6s budget)
-3. **CodeLlama 7B Instruct Q4_K_M** - Rejected: 87% grammar validity, 89% label accuracy
+1. **Nemotron 3 Nano 4B Q4_K_M** - Selected: grammar validity NOT MEASURED, label accuracy NOT MEASURED, p95 latency NOT MEASURED, VRAM NOT MEASURED
+2. **Nemotron Nano 9B v2 Q4_K_M** - Rejected: p95 latency NOT MEASURED (budget 6s)
+3. **CodeLlama 7B Instruct Q4_K_M** - Rejected: grammar validity NOT MEASURED, label accuracy NOT MEASURED
 
 ## Build-time Download
 
