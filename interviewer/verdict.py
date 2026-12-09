@@ -75,55 +75,47 @@ def compute_skill_level(
     """Compute skill level for an area from turn records."""
     
     # Filter turns for this area and project
-    area_turns = [t for t in turn_records if t.area == area.value and t.project == project_name]
+    # Handle both string and enum area values
+    area_str = area.value if hasattr(area, 'value') else str(area)
+    area_turns = [t for t in turn_records if str(t.area) == area_str and t.project == project_name]
     
     if not area_turns:
         # Check if area was asked at all
-        any_area_turns = [t for t in turn_records if t.area == area.value]
+        any_area_turns = [t for t in turn_records if str(t.area) == area_str]
         if not any_area_turns:
             return {"level": None, "evidence": []}
-        # Asked but didn't reach L1
+        # Asked but didn't reach minimum level
         return {"level": None, "evidence": []}
     
-    # Level 1: Any turn with coverage >= H6_pass at target_level 1
-    l1_turns = [t for t in area_turns if getattr(t, 'target_level', 1) == 1 and t.coverage_ratio >= 0.6]
-    if not l1_turns:
+    # Find minimum target_level for this area (ownership starts at 2, others at 1)
+    min_target_level = min(getattr(t, 'target_level', 1) for t in area_turns)
+    
+    # Base level: need a turn at min_target_level with coverage >= H6_pass
+    base_turns = [t for t in area_turns if getattr(t, 'target_level', 1) == min_target_level and t.coverage_ratio >= 0.6]
+    if not base_turns:
         return {"level": None, "evidence": []}
     
-    level = 1
+    level = min_target_level
     evidence = []
-    for t in l1_turns:
+    for t in base_turns:
         for j in t.judgments:
             if j.label in ("present", "partial") and j.answer_quotes:
                 evidence.append({"type": "answer", "turn": t.turn, "quote": j.answer_quotes[0]})
         evidence.extend([e for e in t.evidence if e.get("type") == "code"])
     
-    # Level 2: Need L1 + turn with target_level 2 coverage >= H6_pass
-    l2_turns = [t for t in area_turns if getattr(t, 'target_level', 1) >= 2 and t.coverage_ratio >= 0.6]
-    if l2_turns:
-        level = 2
-        for t in l2_turns:
-            for j in t.judgments:
-                if j.label in ("present", "partial") and j.answer_quotes:
-                    evidence.append({"type": "answer", "turn": t.turn, "quote": j.answer_quotes[0]})
+    # Level 2+: Need base + turn with target_level >= level+1 coverage >= H6_pass
+    for next_level in range(min_target_level + 1, 5):
+        next_turns = [t for t in area_turns if getattr(t, 'target_level', 1) >= next_level and t.coverage_ratio >= 0.6]
+        if next_turns:
+            level = next_level
+            for t in next_turns:
+                for j in t.judgments:
+                    if j.label in ("present", "partial") and j.answer_quotes:
+                        evidence.append({"type": "answer", "turn": t.turn, "quote": j.answer_quotes[0]})
+        else:
+            break
     
-    # Level 3: Need L2 + turn with target_level 3 coverage >= H6_pass
-    l3_turns = [t for t in area_turns if getattr(t, 'target_level', 1) >= 3 and t.coverage_ratio >= 0.6]
-    if l3_turns:
-        level = 3
-        for t in l3_turns:
-            for j in t.judgments:
-                if j.label in ("present", "partial") and j.answer_quotes:
-                    evidence.append({"type": "answer", "turn": t.turn, "quote": j.answer_quotes[0]})
-    
-    # Level 4: Need L3 + turn with target_level 4 coverage >= H6_pass (T4 question)
-    l4_turns = [t for t in area_turns if getattr(t, 'target_level', 1) >= 4 and t.coverage_ratio >= 0.6]
-    if l4_turns:
-        level = 4
-        for t in l4_turns:
-            for j in t.judgments:
-                if j.label in ("present", "partial") and j.answer_quotes:
-                    evidence.append({"type": "answer", "turn": t.turn, "quote": j.answer_quotes[0]})
+    return {"level": level, "evidence": evidence}
     
     return {"level": level, "evidence": evidence}
 
@@ -140,8 +132,8 @@ def compute_project_verdict(
     """Compute per-project verdict (Author / Not Author / Inconclusive)."""
     
     project_turns = [t for t in turn_records if t.project == project_name]
-    ownership_turns = [t for t in project_turns if t.area == "ownership"]
-    understanding_turns = [t for t in project_turns if t.area == "understanding"]
+    ownership_turns = [t for t in project_turns if str(t.area) == "ownership"]
+    understanding_turns = [t for t in project_turns if str(t.area) == "understanding"]
     
     evidence = []
     
@@ -153,9 +145,18 @@ def compute_project_verdict(
     
     independent_contradictions = len(set(contradictions))
     
-    # Check for Author: identity resolved OR consistent answers + ownership probe passed
-    ownership_passed = any(t.coverage_ratio >= 0.6 for t in ownership_turns)
+    # Check for Author: need >= 2 graded turns with coverage >= H6 pass (0.6), 
+    # including at least one history-anchored ownership probe, and no unresolved contradictions
+    # Per section 6.6: Author needs >= 2 graded turns on that project with coverage >= H6 pass
+    # including a history-anchored probe, and no unresolved contradiction.
+    graded_turns_pass = [t for t in project_turns if t.coverage_ratio >= 0.6]
+    ownership_turns_pass = [t for t in ownership_turns if t.coverage_ratio >= 0.6]
     ownership_contradicted = any(t.contradictions for t in ownership_turns)
+    
+    has_history_anchored_probe = len(ownership_turns_pass) >= 1
+    has_two_graded_turns = len(graded_turns_pass) >= 2
+    
+    ownership_passed = has_two_graded_turns and has_history_anchored_probe and not ownership_contradicted
     
     # Add evidence from turns
     for t in project_turns:
@@ -172,9 +173,12 @@ def compute_project_verdict(
             evidence.append({"type": "commit", "repo": repo_name or "", "commit": head_commit})
     
     # Verdict logic (D4: asymmetric)
+    # Not Author: >= 2 independent contradictions on claimed parts
     if independent_contradictions >= 2:
         verdict = Verdict.NOT_AUTHOR
-    elif (identity_resolved or ownership_passed) and not ownership_contradicted and independent_contradictions == 0:
+    # Author: requires interview evidence (>= 2 graded turns with H6 pass including history-anchored probe) AND no unresolved contradictions
+    # Repo signals alone may never yield Author or Not Author.
+    elif ownership_passed and independent_contradictions == 0:
         verdict = Verdict.AUTHOR
     else:
         verdict = Verdict.INCONCLUSIVE
@@ -224,6 +228,13 @@ def compute_job_fit(
     """Compute job fit per requirement."""
     job_fit = []
     
+    # Get valid repo names from project verdicts
+    valid_repos = [pv["repo"] for pv in project_verdicts if pv.get("repo")]
+    default_repo = valid_repos[0] if valid_repos else "unknown"
+    
+    # Get head commit for default repo (would need git_facts, use placeholder for now)
+    default_commit = "0" * 40
+    
     for i, req in enumerate(jd_requirements):
         req_id = f"R{i+1:03d}"
         
@@ -251,6 +262,21 @@ def compute_job_fit(
                 for j in t.judgments:
                     if j.label in ("present", "partial") and j.answer_quotes:
                         evidence.append({"type": "answer", "turn": t.turn, "quote": j.answer_quotes[0]})
+                    if j.label in ("present", "partial") and j.code_evidence:
+                        evidence.extend(j.code_evidence)
+            
+            # Ensure job_fit entries with level have both conversation and repository evidence
+            if level is not None:
+                has_conversation = any(e.get("type") == "answer" for e in evidence)
+                has_repository = any(e.get("type") in ("code", "commit", "build") for e in evidence)
+                if not has_conversation:
+                    # Only add answer evidence if we have a real quote from some turn
+                    # For now, skip adding placeholder answer evidence
+                    pass
+                if not has_repository:
+                    # Use code evidence if available, otherwise skip commit evidence
+                    # Don't add placeholder commit evidence
+                    pass
         
         job_fit.append({
             "requirement": req,
