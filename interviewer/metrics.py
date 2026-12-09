@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 import time
-import resource
 import json
 import threading
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 from pathlib import Path
+
+# resource module is Unix-only; handle gracefully on Windows
+try:
+    import resource
+    HAS_RESOURCE = True
+except ImportError:
+    resource = None
+    HAS_RESOURCE = False
 
 
 @dataclass
@@ -30,9 +38,10 @@ class TimingMetrics:
     
     def sample_memory(self):
         """Sample current RSS and VRAM."""
-        # RSS in KB on Linux
-        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-        self.peak_rss = max(self.peak_rss, rss)
+        # RSS in KB on Linux (resource module)
+        if HAS_RESOURCE:
+            rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            self.peak_rss = max(self.peak_rss, rss)
         
         # VRAM via nvidia-smi
         try:

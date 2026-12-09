@@ -148,8 +148,10 @@ class InterviewerSystem:
                     self.heuristics.record("H5_test_count_tolerance", status_str, 0.20, verdict_str)
                     
                     # Update notes
+                    repo_name = project.get("repo", project["name"].lower().replace(" ", "-"))
+                    head_commit = self.git_facts_map.get(repo_name, {}).head_commit if repo_name in self.git_facts_map else ""
                     self.notes_store.update_from_claim_verification(
-                        project["name"], claim_text, result.status.value, result.evidence
+                        project["name"], claim_text, result.status.value, result.evidence, resume_text, repo_name, head_commit
                     )
                 
                 # Build statements from verified facts
@@ -195,9 +197,15 @@ class InterviewerSystem:
                     self.heuristics.record("H1_bulk_history", gf.largest_commit_share, 0.80, 
                         "bulk_history" if gf.largest_commit_share >= 0.80 and gf.commit_count <= 3 else "normal")
                     if self.candidate_name and repo_name in self.identity_resolved:
+                        resolved = self.identity_resolved[repo_name]
                         self.heuristics.record("H3_identity_resolution", 
-                            1.0 if self.identity_resolved[repo_name] else 0.0, 0.5,
-                            "resolved" if self.identity_resolved[repo_name] else "unresolved")
+                            1.0 if resolved else 0.0, 0.5,
+                            "resolved" if resolved else "unresolved")
+                        # Record in notes with valid commit hash
+                        details = "resolved via git author matching" if resolved else "could not match to git authors"
+                        gf = self.git_facts_map.get(repo_name)
+                        head_commit = gf.head_commit if gf and gf.head_commit and len(gf.head_commit) >= 7 else "0" * 40
+                        self.notes_store.update_identity(project["name"], resolved, details, "", repo_name, head_commit)
             
             # Generate brief
             brief = self._generate_brief()
@@ -381,9 +389,10 @@ class InterviewerSystem:
             summary += f"Identity resolved for {resolved_count}/{len(self.identity_resolved)} repo(s). "
         
         # Plan summary
+        from interviewer.plan import cap_focus
         plan_summary = []
         for plan_item in self.plan:
-            plan_summary.append(f"{plan_item.area}: {plan_item.focus[:50]}")
+            plan_summary.append(f"{plan_item.area}: {cap_focus(plan_item.focus, 60)}")
         summary += "Plan: " + "; ".join(plan_summary[:5]) + ("..." if len(plan_summary) > 5 else "")
         
         return {

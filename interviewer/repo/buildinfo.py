@@ -145,14 +145,20 @@ def parse_build_info(build_result: Dict[str, Any]) -> BuildInfo:
     build_log_content = ""
     run_output_content = None
     
-    if build_log_path:
+    # Support both file paths and direct content
+    # Direct content takes precedence if provided
+    if "build_log" in build_result and build_result["build_log"]:
+        build_log_content = build_result["build_log"]
+    elif build_log_path:
         try:
             with open(build_log_path, 'r', encoding='utf-8', errors='replace') as f:
                 build_log_content = f.read()
         except Exception:
             build_log_content = ""
     
-    if run_output_path:
+    if "run_output" in build_result and build_result["run_output"] is not None:
+        run_output_content = build_result["run_output"]
+    elif run_output_path:
         try:
             with open(run_output_path, 'r', encoding='utf-8', errors='replace') as f:
                 run_output_content = f.read()
