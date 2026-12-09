@@ -358,112 +358,6 @@ def grade_fact_deterministic(
                     contradicted = True
                     contradiction_details.append(f"File '{f}' claimed but not found in repo")
         
-        # POSITIVE EVIDENCE SCORING
-        # Only count anchor matches that are meaningful (not just stopwords)
-        meaningful_anchors = [a for a in anchors if a.lower() not in {'a', 'an', 'the', 'is', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'doing', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am'}]
-        meaningful_anchor_matches = [a for a in anchors if a in answer_lower and a.lower() not in {'a', 'an', 'the', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'doing', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am'}]
-        
-        # Count meaningful anchor matches (not stopwords)
-        meaningful_anchor_count = len([a for a in anchors if a in answer_lower and a.lower() not in {'a', 'an', 'the', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'doing', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am'}])
-        
-        # Check identifier matches (repo-grounded) - only count those NOT already covered by anchor matches
-        ident_matches = [i for i in repo_idents if i in answer_lower and i not in [a for a in anchors if a in answer_lower]]
-        
-        # Check number matches (if fact has numbers in anchors)
-        fact_numbers = set()
-        for anchor in anchors:
-            fact_numbers.update(re.findall(r'\b\d+\b', anchor))
-        number_matches = answer_numbers & fact_numbers
-        
-        # Check file matches
-        fact_files = set()
-        for anchor in anchors:
-            fact_files.update(re.findall(r'\b[\w/-]+\.\w+\b', anchor))
-        file_matches = answer_files & fact_files
-        
-        # CONTRADICTION DETECTION: Check if answer claims things that contradict repo
-        contradicted = False
-        contradiction_details = []
-        
-        # Get repo identifiers for contradiction checking
-        repo_identifiers = set()
-        repo_files = set()
-        repo_languages = set()
-        repo_frameworks = set()
-        repo_databases = set()
-        if retrieval_index:
-            # Get all identifiers in repo
-            repo_identifiers = set(retrieval_index.identifiers.index.keys())
-            # Get all file paths from chunks (more complete than file_tree)
-            repo_files = set()
-            if retrieval_index.code_map:
-                for chunk in retrieval_index.code_map.chunks:
-                    f = chunk.get("file", "")
-                    if f:
-                        repo_files.add(f)
-            # Detect languages from file extensions in chunks
-            for f in repo_files:
-                if f.endswith('.js'): repo_languages.add('javascript')
-                elif f.endswith('.ts'): repo_languages.add('typescript')
-                elif f.endswith('.py'): repo_languages.add('python')
-                elif f.endswith('.java'): repo_languages.add('java')
-                elif f.endswith('.go'): repo_languages.add('go')
-                elif f.endswith('.rs'): repo_languages.add('rust')
-                elif f.endswith('.cpp') or f.endswith('.cc') or f.endswith('.cxx'): repo_languages.add('cpp')
-                elif f.endswith('.c'): repo_languages.add('c')
-            # Detect common frameworks/DBs from identifiers
-            for ident in repo_identifiers:
-                ident_lower = ident.lower()
-                if 'spring' in ident_lower: repo_frameworks.add('spring')
-                if 'django' in ident_lower: repo_frameworks.add('django')
-                if 'flask' in ident_lower: repo_frameworks.add('flask')
-                if 'express' in ident_lower: repo_frameworks.add('express')
-                if 'react' in ident_lower: repo_frameworks.add('react')
-                if 'postgres' in ident_lower or 'postgresql' in ident_lower: repo_databases.add('postgresql')
-                if 'mysql' in ident_lower: repo_databases.add('mysql')
-                if 'redis' in ident_lower: repo_databases.add('redis')
-                if 'mongodb' in ident_lower: repo_databases.add('mongodb')
-        
-        # Check for language contradictions
-        answer_langs = set()
-        lang_keywords = ['javascript', 'typescript', 'python', 'java', 'go', 'rust', 'c++', 'c#', 'c sharp', 'ruby', 'php', 'swift', 'kotlin']
-        for lang in lang_keywords:
-            if lang in answer.lower():
-                answer_langs.add(lang)
-        if answer_langs and repo_languages and not answer_langs & repo_languages:
-            for lang in answer_langs - repo_languages:
-                contradicted = True
-                contradiction_details.append(f"Language '{lang}' claimed but repo uses {', '.join(repo_languages) or 'other languages'}")
-        
-        # Check for framework contradictions
-        answer_frameworks = set()
-        fw_keywords = ['spring', 'django', 'flask', 'express', 'react', 'vue', 'angular', 'next.js', 'fastapi', 'rails', 'laravel']
-        for fw in fw_keywords:
-            if fw in answer.lower():
-                answer_frameworks.add(fw)
-        if answer_frameworks and repo_frameworks and not answer_frameworks & repo_frameworks:
-            for fw in answer_frameworks - repo_frameworks:
-                contradicted = True
-                contradiction_details.append(f"Framework '{fw}' claimed but repo uses {', '.join(repo_frameworks) or 'other frameworks'}")
-        
-        # Check for database contradictions
-        answer_dbs = set()
-        db_keywords = ['postgresql', 'postgres', 'mysql', 'redis', 'mongodb', 'sqlite', 'sqlite3', 'mariadb', 'oracle', 'sql server']
-        for db in db_keywords:
-            if db in answer.lower():
-                answer_dbs.add(db)
-        if answer_dbs and repo_databases and not answer_dbs & repo_databases:
-            for db in answer_dbs - repo_databases:
-                contradicted = True
-                contradiction_details.append(f"Database '{db}' claimed but repo uses {', '.join(repo_databases) or 'other databases'}")
-        
-        # Check for file name contradictions
-        if answer_files:
-            repo_files_lower = {f.lower() for f in repo_files}
-            for f in answer_files:
-                if f.lower() not in repo_files_lower:
-                    contradicted = True
-                    contradiction_details.append(f"File '{f}' claimed but not found in repo")
         
         # POSITIVE EVIDENCE SCORING - balanced thresholds
         stopwords = {'a', 'an', 'the', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as', 'was', 'were', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am', 'i', 'you', 'he', 'she', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as'}
@@ -484,15 +378,9 @@ def grade_fact_deterministic(
             return "contradicted", quotes
         elif meaningful_anchor_count == 0 and len(ident_matches) == 0 and len(number_matches) == 0 and len(file_matches) == 0:
             return "absent", quotes
-        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.5) or (matched_weight >= len(meaningful_anchors) * 0.5 and meaningful_anchor_count > 0):
+        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.5) or (len(meaningful_anchors) > 0 and matched_weight >= len(meaningful_anchors) * 0.5):
             return "present", quotes
-        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.25) or (matched_weight >= len(meaningful_anchors) * 0.25 and meaningful_anchor_count > 0):
-            return "partial", quotes
-        else:
-            return "absent", quotes
-        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.6) or (matched_weight >= len(meaningful_anchors) * 0.6 and meaningful_anchor_count > 0):
-            return "present", quotes
-        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.3) or (matched_weight >= len(meaningful_anchors) * 0.3 and meaningful_anchor_count > 0):
+        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.25) or (len(meaningful_anchors) > 0 and matched_weight >= len(meaningful_anchors) * 0.25):
             return "partial", quotes
         else:
             return "absent", quotes
