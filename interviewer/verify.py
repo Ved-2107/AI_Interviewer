@@ -171,6 +171,31 @@ def verify_counted_claim(
                             break
                     break
         
+        # Method 1b: Also check build_log for test count (e.g., "Ran 68 tests in 1.142s")
+        actual_from_build_log = None
+        build_log_evidence = []
+        if build_info and build_info.build_log:
+            build_log = build_info.build_log
+            # Pattern: "Ran N tests in X.Xs", "Ran N tests in Xs"
+            build_log_patterns = [
+                r'[Rr]an\s+(\d+)\s+tests?\s+in\s+[\d.]+s',
+                r'Ran\s+(\d+)\s+tests?',
+                r'^(\d+)\s+passed',
+                r'^(\d+)\s+failed',
+                r'Ran\s+(\d+)\s+tests?\s+in',
+            ]
+            for pattern in build_log_patterns:
+                match = re.search(pattern, build_log, re.MULTILINE | re.IGNORECASE)
+                if match:
+                    actual_from_build_log = int(match.group(1))
+                    # Create build evidence with the matching line
+                    lines = build_log.split('\n')
+                    for line in lines:
+                        if re.search(pattern, line, re.IGNORECASE):
+                            run_evidence = [{"type": "build", "repo": build_info.repo_name, "quote": line.strip()[:200]}]
+                            break
+                    break
+        
         # Method 2: Fall back to counting test functions in code
         actual_from_code = git_facts.test_counts.get("test_functions", 0)
         code_evidence = []
@@ -179,11 +204,15 @@ def verify_counted_claim(
             code_evidence = [ev] if ev else []
         
         # Decide which actual count to use
-        # Prefer run output if available (authoritative), otherwise use code count
+        # Prefer run output if available (authoritative), then build_log, otherwise use code count
         if actual_from_run is not None:
             actual = actual_from_run
             evidence = run_evidence
             evidence_source = "run output"
+        elif actual_from_build_log is not None:
+            actual = actual_from_build_log
+            evidence = run_evidence
+            evidence_source = "build log"
         else:
             actual = actual_from_code
             evidence = code_evidence
@@ -198,6 +227,13 @@ def verify_counted_claim(
                     f"Claimed {claimed} tests, found {actual} tests ({evidence_source}, diff {diff:.1%})"
                 )
             else:
+                # If evidence is empty, we can't verify the contradiction - mark as unverifiable
+                if not evidence:
+                    return (
+                        ClaimStatus.UNVERIFIABLE,
+                        [],
+                        f"Claimed {claimed} tests, found {actual} tests ({evidence_source}, diff {diff:.1%} > {H5_TEST_COUNT_TOLERANCE:.1%}) but no evidence available"
+                    )
                 # Run output is authoritative - if it disagrees with claim, mark CONTRADICTED
                 # If only code analysis available and it disagrees, also CONTRADICTED
                 return (
