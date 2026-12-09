@@ -13,6 +13,8 @@ BULLET_PATTERN = re.compile(r'^[\s]*[-*•\u2022]\s+(.+)$')
 TITLE_END_PATTERN = re.compile(r'\s+[-|\u2013\u2014]+\s*')
 DATE_PATTERN = re.compile(r'\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{4}\b|\b\d{1,2}/\d{4}\b|\b\d{4}\s*[-–]\s*\d{4}\b|\b\d{4}\b', re.IGNORECASE)
 URL_PATTERN = re.compile(r'https?://[^\s]+')
+# All-caps section headings (stop parsing projects at these)
+SECTION_HEADING_PATTERN = re.compile(r'^[A-Z][A-Z\s]{2,}:?\s*$')
 
 # Education keywords to skip
 EDUCATION_KEYWORDS = [
@@ -21,6 +23,12 @@ EDUCATION_KEYWORDS = [
     "10th", "12th", "secondary", "higher secondary", "b.e.", "m.tech",
     "b.sc", "m.sc", "bca", "mca", "diploma"
 ]
+
+# PII patterns to strip from project names
+EMAIL_PATTERN = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b')
+PHONE_PATTERN = re.compile(r'(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b')
+# Common city/state patterns (location lines like "City, State" or "City, Country")
+LOCATION_PATTERN = re.compile(r'\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*,\s*[A-Z]{2,}\b')
 
 
 @dataclass
@@ -44,8 +52,32 @@ def parse_resume(resume_text: str) -> ParsedResume:
     lines = resume_text.split('\n')
     projects = []
     current_project: Optional[ParsedProject] = None
+    in_projects_section = False
     
     for line in lines:
+        stripped = line.strip()
+        
+        # Check for section headings (all caps)
+        if SECTION_HEADING_PATTERN.match(stripped):
+            heading = stripped.rstrip(':').upper()
+            if heading == "PROJECTS":
+                in_projects_section = True
+                # Save any previous project
+                if current_project:
+                    projects.append(current_project)
+                    current_project = None
+                continue
+            elif in_projects_section and heading in ("EDUCATION", "SKILLS", "ACTIVITIES", "ACHIEVEMENTS", "EXPERIENCE", "COURSEWORK", "AWARDS", "CERTIFICATIONS", "LANGUAGES", "TOOLS", "CONCEPTS", "BACKEND", "FRONTEND", "SYSTEMS", "TOPICS", "SUMMARY", "OBJECTIVE", "PROFILE"):
+                # End of PROJECTS section
+                in_projects_section = False
+                if current_project:
+                    projects.append(current_project)
+                    current_project = None
+                continue
+        
+        if not in_projects_section:
+            continue
+        
         # Check for URL (project link)
         url_match = URL_PATTERN.search(line)
         
@@ -79,7 +111,7 @@ def parse_resume(resume_text: str) -> ParsedResume:
             dates_match = DATE_PATTERN.search(line)
             dates = dates_match.group(0) if dates_match else ""
             current_project = ParsedProject(
-                name=title_name,
+                name=sanitize_project_name(title_name),
                 dates=dates,
                 url=url,
                 bullets=[],
@@ -100,9 +132,17 @@ def parse_resume(resume_text: str) -> ParsedResume:
     if current_project:
         projects.append(current_project)
     
+    # Filter projects: must have at least one bullet, and name not empty
+    # Also require either URL or date range for a valid project
+    valid_projects = []
+    for p in projects:
+        has_url_or_date = p.url or (p.dates and len(p.dates.strip()) > 0)
+        if p.bullets and p.name and len(p.name) > 2 and has_url_or_date:
+            valid_projects.append(p)
+    
     # Atomise claims from bullets
     all_claims = []
-    for project in projects:
+    for project in valid_projects:
         for bullet in project.bullets:
             claims = atomise_claim(bullet, project.name)
             all_claims.extend(claims)
@@ -118,9 +158,27 @@ def parse_resume(resume_text: str) -> ParsedResume:
             "bullets": p.bullets,
             "claims": [c.claim_text for c in all_claims if c.project_name == p.name],
             "raw_lines": p.raw_lines,
-        } for p in projects],
+        } for p in valid_projects],
         raw_text=resume_text,
     )
+
+
+def sanitize_project_name(name: str) -> str:
+    """Remove PII from project name."""
+    # Remove emails
+    name = EMAIL_PATTERN.sub('', name)
+    # Remove phones
+    name = PHONE_PATTERN.sub('', name)
+    # Remove location patterns (city, state/country)
+    name = LOCATION_PATTERN.sub('', name)
+    # Remove common college/institute names
+    college_keywords = ['institute', 'university', 'college', 'school', 'technology', 'tech', 'engineering']
+    for kw in college_keywords:
+        name = re.sub(rf'\b{kw}\b', '', name, flags=re.IGNORECASE)
+    # Clean up extra whitespace and punctuation
+    name = re.sub(r'\s+', ' ', name)
+    name = name.strip(' \t:()|-,')
+    return name
 
 
 def atomise_claim(bullet: str, project_name: str) -> List[ProjectClaim]:
