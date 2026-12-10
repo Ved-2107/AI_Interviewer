@@ -370,13 +370,19 @@ def grade_fact_deterministic(
         quotes = find_supporting_quotes(answer, fact.anchors)
         
         # Determine label
+        # Bug 2 fix: Require at least one repo-derived anchor match for present/partial
+        # Repo-derived anchors include: explicit anchors from fact, repo identifiers (ident_matches),
+        # numbers from fact (number_matches), files from fact (file_matches)
+        # A fact may be present/partial only if answer contains one of these
+        has_repo_anchor = meaningful_anchor_count > 0 or len(ident_matches) > 0 or len(number_matches) > 0 or len(file_matches) > 0
+        
         if contradicted:
             return "contradicted", quotes
-        elif meaningful_anchor_count == 0 and len(ident_matches) == 0 and len(number_matches) == 0 and len(file_matches) == 0:
+        elif not has_repo_anchor:
             return "absent", quotes
-        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.5) or (len(meaningful_anchors) > 0 and matched_weight >= len(meaningful_anchors) * 0.5):
+        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.5) or (len(ident_matches) >= max(1, len(meaningful_anchors) * 0.5)):
             return "present", quotes
-        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.25) or (len(meaningful_anchors) > 0 and matched_weight >= len(meaningful_anchors) * 0.25):
+        elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.25) or (len(ident_matches) >= max(1, len(meaningful_anchors) * 0.25)):
             return "partial", quotes
         else:
             return "absent", quotes
