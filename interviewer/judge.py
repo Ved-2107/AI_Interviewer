@@ -235,13 +235,22 @@ def grade_fact_deterministic(
     answer_lower = answer.lower()
     anchors = [a.lower() for a in fact.anchors]
     
+    # Stopwords to filter from ident_matches and anchor matching
+    # Only TRUE stopwords (articles, pronouns, basic verbs) - NOT fact anchors
+    stopwords = {'a', 'an', 'the', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as', 'was', 'were', 'been', 'being', 'have', 'has', 'had', 'do', 'did', 'be', 'i', 'you', 'he', 'she', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as',
+        # Common English words that appear in repo identifiers (comments, strings, generic vars)
+        'great', 'while', 'project', 'things', 'good', 'many', 'clear', 'flow', 'module', 'case', 'well',
+        'learn', 'build', 'experience', 'design', 'clean', 'scalable', 'useful', 'thing', 'lot',
+        'structured', 'handles', 'cases', 'learned', 'building', 'robust', 'handle', 'structur', 'modules'}
+    
     # Extract identifiers from answer that exist in repo
     repo_idents = set()
     if retrieval_index:
         answer_idents = re.findall(r'\b[a-zA-Z_][a-zA-Z0-9_]{2,}\b', answer)
         for ident in answer_idents:
-            if retrieval_index.identifiers.lookup(ident):
-                repo_idents.add(ident.lower())
+            ident_lower = ident.lower()
+            if retrieval_index.identifiers.lookup(ident) and ident_lower not in stopwords:
+                repo_idents.add(ident_lower)
     
     # Extract numbers from answer
     answer_numbers = set(re.findall(r'\b\d+\b', answer))
@@ -249,13 +258,13 @@ def grade_fact_deterministic(
     # Extract file names from answer (words with dots or slashes)
     answer_files = set(re.findall(r'\b[\w/-]+\.\w+\b', answer))
     
-    # Check anchor matches (direct anchor word presence)
+    # Check anchor matches (direct anchor word presence) - exclude stopwords
     anchor_matches = []
     for anchor in anchors:
-        if anchor in answer_lower:
+        if anchor in answer_lower and anchor not in stopwords:
             anchor_matches.append(anchor)
     
-    # Check identifier matches (repo-grounded) - only count those NOT already covered by anchor matches
+    # Check identifier matches (repo-grounded) - only count those NOT already covered by anchor matches, exclude stopwords
     ident_matches = [i for i in repo_idents if i in answer_lower and i not in [a for a in anchors if a in answer_lower]]
     
     # Check number matches (if fact has numbers in anchors)
@@ -313,33 +322,37 @@ def grade_fact_deterministic(
             if 'redis' in ident_lower: repo_databases.add('redis')
             if 'mongodb' in ident_lower: repo_databases.add('mongodb')
         
-        # Check for language contradictions
+        # Check for language contradictions - use word boundaries to avoid substring matches (e.g., "go" in "good")
         answer_langs = set()
         lang_keywords = ['javascript', 'typescript', 'python', 'java', 'go', 'rust', 'c++', 'c#', 'c sharp', 'ruby', 'php', 'swift', 'kotlin']
         for lang in lang_keywords:
-            if lang in answer.lower():
+            # Use word boundary regex for exact word matching
+            pattern = r'\b' + re.escape(lang) + r'\b'
+            if re.search(pattern, answer.lower()):
                 answer_langs.add(lang)
         if answer_langs and repo_languages and not answer_langs & repo_languages:
             for lang in answer_langs - repo_languages:
                 contradicted = True
                 contradiction_details.append(f"Language '{lang}' claimed but repo uses {', '.join(repo_languages) or 'other languages'}")
         
-        # Check for framework contradictions
+        # Check for framework contradictions - use word boundaries
         answer_frameworks = set()
         fw_keywords = ['spring', 'django', 'flask', 'express', 'react', 'vue', 'angular', 'next.js', 'fastapi', 'rails', 'laravel']
         for fw in fw_keywords:
-            if fw in answer.lower():
+            pattern = r'\b' + re.escape(fw) + r'\b'
+            if re.search(pattern, answer.lower()):
                 answer_frameworks.add(fw)
         if answer_frameworks and repo_frameworks and not answer_frameworks & repo_frameworks:
             for fw in answer_frameworks - repo_frameworks:
                 contradicted = True
                 contradiction_details.append(f"Framework '{fw}' claimed but repo uses {', '.join(repo_frameworks) or 'other frameworks'}")
         
-        # Check for database contradictions
+        # Check for database contradictions - use word boundaries
         answer_dbs = set()
         db_keywords = ['postgresql', 'postgres', 'mysql', 'redis', 'mongodb', 'sqlite', 'sqlite3', 'mariadb', 'oracle', 'sql server']
         for db in db_keywords:
-            if db in answer.lower():
+            pattern = r'\b' + re.escape(db) + r'\b'
+            if re.search(pattern, answer.lower()):
                 answer_dbs.add(db)
         if answer_dbs and repo_databases and not answer_dbs & repo_databases:
             for db in answer_dbs - repo_databases:
@@ -356,11 +369,12 @@ def grade_fact_deterministic(
         
         
         # POSITIVE EVIDENCE SCORING - balanced thresholds
-        stopwords = {'a', 'an', 'the', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as', 'was', 'were', 'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am', 'i', 'you', 'he', 'she', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as'}
+        # Use the same stopwords set defined at the top of the function
+        # (includes generic anchors like project, does, function, purpose)
         
         # Count meaningful anchor matches (exclude stopwords)
-        meaningful_anchors = [a for a in anchors if a.lower() not in {'a', 'an', 'the', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am', 'i', 'you', 'he', 'she', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as'}]
-        meaningful_anchor_count = sum(1 for a in anchors if a in answer_lower and a.lower() not in {'a', 'an', 'the', 'is', 'it', 'this', 'that', 'and', 'or', 'but', 'for', 'with', 'has', 'have', 'had', 'do', 'does', 'did', 'done', 'be', 'been', 'being', 'was', 'were', 'are', 'is', 'am', 'i', 'you', 'he', 'she', 'we', 'they', 'me', 'him', 'her', 'us', 'them', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as'})
+        meaningful_anchors = [a for a in anchors if a.lower() not in stopwords]
+        meaningful_anchor_count = sum(1 for a in anchors if a in answer_lower and a.lower() not in stopwords)
         
         # Score the match (positive evidence)
         total_anchor_weight = max(1, len(anchors))  # Use total anchors, not just meaningful ones
@@ -368,6 +382,43 @@ def grade_fact_deterministic(
         
         # Find supporting quotes
         quotes = find_supporting_quotes(answer, fact.anchors)
+        
+        # Detect vague/fluff answers: minimal technical content despite anchor matches
+        # Technical indicators: repo identifiers, numbers, files, languages, frameworks, DBs
+        technical_indicators = len(ident_matches) + len(number_matches) * 2 + len(file_matches) * 2
+        has_technical_claim = False
+        if retrieval_index:
+            # Check for language/framework/db mentions (already computed in contradiction detection)
+            answer_langs = set()
+            lang_keywords = ['javascript', 'typescript', 'python', 'java', 'go', 'rust', 'c++', 'c#', 'c sharp', 'ruby', 'php', 'swift', 'kotlin']
+            for lang in lang_keywords:
+                pattern = r'\b' + re.escape(lang) + r'\b'
+                if re.search(pattern, answer.lower()):
+                    answer_langs.add(lang)
+            if answer_langs:
+                has_technical_claim = True
+            answer_frameworks = set()
+            fw_keywords = ['spring', 'django', 'flask', 'express', 'react', 'vue', 'angular', 'next.js', 'fastapi', 'rails', 'laravel']
+            for fw in fw_keywords:
+                pattern = r'\b' + re.escape(fw) + r'\b'
+                if re.search(pattern, answer.lower()):
+                    answer_frameworks.add(fw)
+            if answer_frameworks:
+                has_technical_claim = True
+            answer_dbs = set()
+            db_keywords = ['postgresql', 'postgres', 'mysql', 'redis', 'mongodb', 'sqlite', 'sqlite3', 'mariadb', 'oracle', 'sql server']
+            for db in db_keywords:
+                pattern = r'\b' + re.escape(db) + r'\b'
+                if re.search(pattern, answer.lower()):
+                    answer_dbs.add(db)
+            if answer_dbs:
+                has_technical_claim = True
+            if answer_files:
+                has_technical_claim = True
+        
+        # Vague answer: anchor matches but minimal technical indicators
+        # Require at least 2 technical indicators OR a technical claim for present/partial
+        is_vague = (meaningful_anchor_count > 0 and technical_indicators < 2 and not has_technical_claim)
         
         # Determine label
         # Bug 2 fix: Require at least one repo-derived anchor match for present/partial
@@ -378,7 +429,7 @@ def grade_fact_deterministic(
         
         if contradicted:
             return "contradicted", quotes
-        elif not has_repo_anchor:
+        elif not has_repo_anchor or is_vague:
             return "absent", quotes
         elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.5) or (len(ident_matches) >= max(1, len(meaningful_anchors) * 0.5)):
             return "present", quotes
