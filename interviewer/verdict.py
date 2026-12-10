@@ -138,12 +138,38 @@ def compute_project_verdict(
     evidence = []
     
     # Check for Not Author: >= 2 independent contradictions on claimed parts
-    contradictions = []
+    # Requirements: contradictions must be in DIFFERENT turns, each with real evidence,
+    # and a clarification question must have been asked after the first contradiction turn
+    # One turn with multiple contradicted facts counts as ONE contradiction event
+    contradiction_turns = []  # turns that have at least one contradicted fact with evidence
     for t in project_turns:
-        for c in t.contradictions:
-            contradictions.append(c)
+        # Check if this turn has contradicted facts WITH real evidence (code_evidence)
+        has_contradiction_with_evidence = False
+        for j in t.judgments:
+            if j.label == "contradicted" and j.code_evidence:
+                has_contradiction_with_evidence = True
+                break
+        if has_contradiction_with_evidence:
+            contradiction_turns.append(t.turn)
     
-    independent_contradictions = len(set(contradictions))
+    # Unique turns with contradictions (one turn = one event even if multiple facts)
+    unique_contradiction_turns = sorted(set(contradiction_turns))
+    
+    # Check if clarification question was asked after first contradiction
+    clarification_asked = False
+    if len(unique_contradiction_turns) >= 1:
+        first_contradiction_turn = unique_contradiction_turns[0]
+        # Check if any subsequent turn has a follow_up that is a clarification question
+        for t in project_turns:
+            if t.turn > first_contradiction_turn and t.follow_up:
+                # Simple heuristic: clarification question mentions the contradicted fact or asks for clarification
+                follow_up_lower = t.follow_up.lower()
+                if any(kw in follow_up_lower for kw in ['clarif', 'point to', 'where is', 'show me', 'evidence', 'contradict', 'could not find', 'not found']):
+                    clarification_asked = True
+                    break
+    
+    # Not Author requires: >= 2 different turns with contradicted facts (with evidence) AND clarification asked
+    not_author = len(unique_contradiction_turns) >= 2 and clarification_asked
     
     # Check for Author: need >= 2 graded turns with coverage >= H6 pass (0.6), 
     # including at least one history-anchored ownership probe, and no unresolved contradictions
@@ -173,12 +199,13 @@ def compute_project_verdict(
             evidence.append({"type": "commit", "repo": repo_name or "", "commit": head_commit})
     
     # Verdict logic (D4: asymmetric)
-    # Not Author: >= 2 independent contradictions on claimed parts
-    if independent_contradictions >= 2:
+    # Not Author: >= 2 independent contradictions on claimed parts in DIFFERENT turns,
+    # each with real evidence, AND a clarification question was asked after the first
+    if not_author:
         verdict = Verdict.NOT_AUTHOR
     # Author: requires interview evidence (>= 2 graded turns with H6 pass including history-anchored probe) AND no unresolved contradictions
     # Repo signals alone may never yield Author or Not Author.
-    elif ownership_passed and independent_contradictions == 0:
+    elif ownership_passed and len(unique_contradiction_turns) == 0:
         verdict = Verdict.AUTHOR
     else:
         verdict = Verdict.INCONCLUSIVE
