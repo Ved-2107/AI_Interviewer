@@ -415,8 +415,6 @@ class InterviewerSystem:
                 return {
                     "question": None,
                     "reason": "Question limit of 10 reached.",
-                    "area": None,
-                    "project": None,
                     "evidence": [],
                 }
             
@@ -426,8 +424,6 @@ class InterviewerSystem:
                     return {
                         "question": None,
                         "reason": "All areas covered or max attempts reached.",
-                        "area": None,
-                        "project": None,
                         "evidence": [],
                     }
             
@@ -449,8 +445,6 @@ class InterviewerSystem:
                     return {
                         "question": None,
                         "reason": "All areas covered or max attempts reached.",
-                        "area": None,
-                        "project": None,
                         "evidence": [],
                     }
             
