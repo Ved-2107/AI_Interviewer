@@ -54,13 +54,16 @@ class NotesStore:
                 evidence = list(judgment.code_evidence)
                 if judgment.answer_quotes:
                     evidence.append({"type": "answer", "turn": turn, "quote": judgment.answer_quotes[0]})
-                if not evidence:
-                    evidence = [{"type": "answer", "turn": turn, "quote": f"Contradicted fact: {judgment.fact_id}"}]
-                
-                self.contradicted.append(Note(
-                    text=f"Turn {turn}: {judgment.fact_id} contradicted",
-                    evidence=evidence
-                ))
+                # Only add contradicted note if we have BOTH answer quote AND code evidence
+                # Per D3: contradiction requires anchor + contradicting snippet
+                if evidence and judgment.answer_quotes and judgment.code_evidence:
+                    self.contradicted.append(Note(
+                        text=f"Turn {turn}: {judgment.fact_id} contradicted",
+                        evidence=evidence
+                    ))
+                else:
+                    # Without both, treat as absent (unverifiable claim)
+                    pass
         
         # Add unclear for low coverage or vague answers
         if turn_record.coverage_ratio < 0.3:
