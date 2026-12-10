@@ -17,6 +17,30 @@ def sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def clamp_code_range(repo_files: dict[str, list[str]] | None, repo: str, path: str, start_line: int, end_line: int) -> tuple[int, int]:
+    """Clamp line range to actual file length.
+    
+    Args:
+        repo_files: Dict mapping repo name to dict of file->line_count, or None
+        repo: Repository name
+        path: File path
+        start_line: Requested start line
+        end_line: Requested end line
+    
+    Returns:
+        Tuple of (clamped_start, clamped_end)
+    """
+    if repo_files and repo in repo_files and path in repo_files[repo]:
+        max_line = repo_files[repo][path]
+        clamped_start = max(1, min(start_line, max_line))
+        clamped_end = max(clamped_start, min(end_line, max_line))
+        return clamped_start, clamped_end
+    # If we don't have file info, just ensure basic validity
+    clamped_start = max(1, start_line)
+    clamped_end = max(clamped_start, end_line)
+    return clamped_start, clamped_end
+
+
 def quote(source_text: str, start: int, end: int) -> str:
     """Extract exact quote from source text. Only whitespace/line-break differences ignored."""
     return source_text[start:end]

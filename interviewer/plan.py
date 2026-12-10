@@ -7,6 +7,27 @@ from interviewer.types import QuestionPlan, Area, ParsedJD, GitFacts, CodeMap, A
 from interviewer.repo import RetrievalIndex
 
 
+def get_file_line_count(code_map: CodeMap, path: str) -> int:
+    """Get the actual line count for a file from the code map.
+    
+    Args:
+        code_map: The code map containing file chunks
+        path: File path
+    
+    Returns:
+        Line count for the file, or 0 if not found
+    """
+    if not code_map or not code_map.chunks:
+        return 0
+    max_line = 0
+    for chunk in code_map.chunks:
+        f = chunk.get("file", "")
+        end_line = chunk.get("end_line", 0)
+        if f == path and end_line > max_line:
+            max_line = end_line
+    return max_line
+
+
 # Template families (from design doc)
 TEMPLATE_FAMILIES = {
     "T1_what": {
@@ -207,10 +228,14 @@ def make_t1_question(qid: int, project: Dict, ctx: PlanContext) -> QuestionPlan:
     """T1: What does the project do?"""
     repo = project.get("repo")
     evidence = []
-    if repo and repo in ctx.git_facts_map:
+    if repo and repo in ctx.code_maps:
         gf = ctx.git_facts_map[repo]
         if gf.entrypoints:
-            evidence.append({"type": "code", "repo": repo, "path": gf.entrypoints[0], "start_line": 1, "end_line": 30})
+            entrypoint = gf.entrypoints[0]
+            cm = ctx.code_maps.get(repo)
+            end_line = get_file_line_count(cm, entrypoint) if cm else 30
+            end_line = min(end_line, 30) if end_line > 0 else 30
+            evidence.append({"type": "code", "repo": repo, "path": entrypoint, "start_line": 1, "end_line": end_line})
         if gf.readme_claims:
             evidence.append({"type": "commit", "repo": repo, "commit": "HEAD"})
     
@@ -246,7 +271,9 @@ def make_t2_question(qid: int, project: Dict, ctx: PlanContext, follow_up: bool 
     if repo and repo in ctx.code_maps:
         cm = ctx.code_maps[repo]
         if cm.entrypoints:
-            evidence.append({"type": "code", "repo": repo, "path": cm.entrypoints[0], "start_line": 1, "end_line": 50})
+            entrypoint = cm.entrypoints[0]
+            end_line = get_file_line_count(cm, entrypoint)
+            evidence.append({"type": "code", "repo": repo, "path": entrypoint, "start_line": 1, "end_line": end_line})
     
     # T2_how template doesn't use {focus} (complete sentence), T2_how_alt does
     focus = "core data flow" if not follow_up else "specific component"
@@ -326,7 +353,8 @@ def make_t4_question(qid: int, project: Dict, ctx: PlanContext) -> QuestionPlan:
         cm = ctx.code_maps[repo]
         # Find files that would need changes
         for f in list(cm.file_tree.keys())[:3]:
-            evidence.append({"type": "code", "repo": repo, "path": f, "start_line": 1, "end_line": 50})
+            end_line = get_file_line_count(cm, f)
+            evidence.append({"type": "code", "repo": repo, "path": f, "start_line": 1, "end_line": end_line})
     
     # Counterfactual constraints (focus is a noun phrase; template: "If {focus} became a requirement for {project}...")
     constraints = [
