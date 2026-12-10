@@ -34,7 +34,7 @@ def test_grader_wrong_answer_is_contradicted(candidate_01_dir):
 
     # Test Answer C (wrong): Java Spring Boot, PostgreSQL, Redis, server.py
     wrong_answer = 'It is a Java Spring Boot web service using PostgreSQL and Redis with a file called server.py.'
-    label, quotes = grade_fact_deterministic(fact, wrong_answer, system.retrieval_indices['tlawng-raft'])
+    label, quotes, _ = grade_fact_deterministic(fact, wrong_answer, system.retrieval_indices['tlawng-raft'])
     assert label == 'contradicted', f"Wrong answer should be contradicted, got {label}"
 
 
@@ -64,7 +64,7 @@ def test_correct_long_answer_is_present(candidate_01_dir):
 
     # Test Answer A (correct long)
     correct_long = 'Tlawng Raft is a 2D canvas game written in plain JavaScript with no libraries. It uses a fixed timestep of 1/60 and a seeded RNG so rivers can be replayed. The main entrypoint is src/main.js.'
-    label, quotes = grade_fact_deterministic(fact, correct_long, system.retrieval_indices['tlawng-raft'])
+    label, quotes, _ = grade_fact_deterministic(fact, correct_long, system.retrieval_indices['tlawng-raft'])
     assert label == 'present', f"Correct long answer should be present, got {label}"
 
 
@@ -94,11 +94,11 @@ def test_correct_short_answer_matches_long(candidate_01_dir):
 
     # Test Answer A (correct long)
     answer_a = 'Tlawng Raft is a 2D canvas game written in plain JavaScript with no libraries. It uses a fixed timestep of 1/60 and a seeded RNG so rivers can be replayed. The main entrypoint is src/main.js.'
-    label_a, _ = grade_fact_deterministic(fact, 'Tlawng Raft is a 2D canvas game written in plain JavaScript with no libraries. It uses a fixed timestep of 1/60 and a seeded RNG so rivers can be replayed. The main entrypoint is src/main.js.', system.retrieval_indices['tlawng-raft'])
+    label_a, _, _ = grade_fact_deterministic(fact, 'Tlawng Raft is a 2D canvas game written in plain JavaScript with no libraries. It uses a fixed timestep of 1/60 and a seeded RNG so rivers can be replayed. The main entrypoint is src/main.js.', system.retrieval_indices['tlawng-raft'])
 
     # Test Answer B (correct short)
     answer_b = 'Raft game in JS. Seeded RNG for replay. Fixed 1/60 step.'
-    label_b, _ = grade_fact_deterministic(fact, answer_b, system.retrieval_indices['tlawng-raft'])
+    label_b, _, _ = grade_fact_deterministic(fact, answer_b, system.retrieval_indices['tlawng-raft'])
 
     # Both should be 'present'
     assert label_a == 'present', f"Long answer should be present, got {label_a}"

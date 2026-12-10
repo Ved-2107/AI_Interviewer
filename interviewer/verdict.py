@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, Union
 from interviewer.types import (
     Verdict, SkillLevel, Evidence, TurnRecord, ProjectVerdict, Skill,
     JobFitItem, Heuristic, Area, Report
@@ -213,7 +213,7 @@ def compute_project_verdict(
     return {
         "name": project_name,
         "repo": repo_name,
-        "verdict": verdict,
+        "verdict": verdict.value,
         "evidence": evidence,
     }
 
@@ -231,17 +231,17 @@ def compute_overall_verdict(project_verdicts: List[ProjectVerdict], projects: Li
     
     # Top-ranked project is first in projects list
     top_project_name = projects[0]["name"] if projects else project_verdicts[0]["name"]
-    top_verdict = next((pv["verdict"] for pv in project_verdicts if pv["name"] == top_project_name), Verdict.INCONCLUSIVE)
+    top_verdict = next((pv["verdict"] for pv in project_verdicts if pv["name"] == top_project_name), Verdict.INCONCLUSIVE.value)
     
-    any_not_author = any(pv["verdict"] == Verdict.NOT_AUTHOR for pv in project_verdicts)
+    any_not_author = any(pv["verdict"] == Verdict.NOT_AUTHOR.value for pv in project_verdicts)
     
     evidence = []
     for pv in project_verdicts:
         evidence.extend(pv["evidence"])
     
-    if top_verdict == Verdict.NOT_AUTHOR:
+    if top_verdict == Verdict.NOT_AUTHOR.value:
         return Verdict.NOT_AUTHOR, evidence
-    elif top_verdict == Verdict.AUTHOR and not any_not_author:
+    elif top_verdict == Verdict.AUTHOR.value and not any_not_author:
         return Verdict.AUTHOR, evidence
     else:
         return Verdict.INCONCLUSIVE, evidence
@@ -315,7 +315,7 @@ def compute_job_fit(
 
 
 def generate_summary(
-    overall_verdict: Verdict,
+    overall_verdict: Union[Verdict, str],
     project_verdicts: List[ProjectVerdict],
     skills: Dict[str, Skill],
     job_fit: List[JobFitItem],
@@ -323,11 +323,22 @@ def generate_summary(
     """Generate human-readable summary."""
     parts = []
     
-    parts.append(f"Overall verdict: {overall_verdict}.")
+    # Handle both Verdict enum and string value
+    if isinstance(overall_verdict, Verdict):
+        verdict_str = overall_verdict.value
+    else:
+        verdict_str = overall_verdict
+    
+    parts.append(f"Overall verdict: {verdict_str}.")
     
     # Project verdicts
     for pv in project_verdicts:
-        parts.append(f"{pv['name']}: {pv['verdict']}.")
+        pv_verdict = pv['verdict']
+        if isinstance(pv_verdict, Verdict):
+            pv_verdict_str = pv_verdict.value
+        else:
+            pv_verdict_str = pv_verdict
+        parts.append(f"{pv['name']}: {pv_verdict_str}.")
     
     # Skills
     for area in ("ownership", "understanding", "design_reasoning"):
@@ -357,7 +368,7 @@ def assemble_report(
 ) -> Report:
     """Assemble final report."""
     return {
-        "verdict": overall_verdict,
+        "verdict": overall_verdict.value,
         "evidence": verdict_evidence,
         "summary": summary,
         "projects": project_verdicts,

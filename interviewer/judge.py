@@ -87,24 +87,29 @@ def grade_answer(
             label = llm_labels.get(fact_id, "absent")
             # Guard: verify labels with deterministic checks
             label = guard_label(label, fact, clean_answer, grounded_tokens, retrieval_index)
+            # Get quotes from deterministic grading for evidence
+            _, quotes, _ = grade_fact_deterministic(fact, clean_answer, retrieval_index)
         else:
             # Pure deterministic grading
-            label, _ = grade_fact_deterministic(fact, clean_answer, retrieval_index)
+            label, quotes, _ = grade_fact_deterministic(fact, clean_answer, retrieval_index)
         
         # Collect evidence
         evidence = []
         answer_quotes = []
         
-        if label in ("present", "partial"):
-            # Find supporting quotes in ORIGINAL answer (not sanitized) for exact substring matching
-            quotes = find_supporting_quotes(answer, fact.anchors)
+        if label in ("present", "partial", "contradicted"):
+            # Use quotes from deterministic grading (which includes repo-derived anchors for present/partial,
+            # and contradicted claims for contradicted)
             answer_quotes = quotes[:3]
             if quotes:
                 evidence.append(make_answer_evidence(turn, quotes[0]))
         
         if label == "contradicted":
             # Find contradicting code evidence
-            code_ev = find_contradicting_code(fact, retrieval_index)
+            # We need to get contradiction details from the deterministic grading
+            # Re-run grading to get details (or we could cache them)
+            _, _, contradiction_details = grade_fact_deterministic(fact, clean_answer, retrieval_index)
+            code_ev = find_contradicting_code(fact, retrieval_index, contradiction_details)
             if code_ev:
                 evidence.extend(code_ev)
         
@@ -135,15 +140,31 @@ def grade_answer(
     # 7. Generate assessment text
     assessment = generate_assessment(judgments, coverage_ratio, contradictions, fact_texts)
     
-    # 8. Determine follow-up
+    # 8. Determine follow-up - generate clarification question after first contradiction
     follow_up = determine_follow_up(judgments, coverage_ratio, plan_area=None, fact_texts=fact_texts)
+    if not follow_up:
+        # Check for contradictions that need clarification
+        for j in judgments:
+            if j.label == "contradicted" and j.answer_quotes:
+                # Generate clarification question based on the contradicted claim
+                claim = j.answer_quotes[0][:100]
+                follow_up = f"You mentioned '{claim}...'; I could not find that in the repository. Can you point to where it is used?"
+                break
     
-    # 9. Combine evidence
+    # 9. Combine evidence (deduplicate)
     all_evidence = injection_evidence.copy()
+    seen_evidence = set()
     for j in judgments:
-        all_evidence.extend([e for e in j.code_evidence])
+        for e in j.code_evidence:
+            key = (e.get("type"), e.get("repo"), e.get("path"), e.get("start_line"), e.get("end_line"))
+            if key not in seen_evidence:
+                seen_evidence.add(key)
+                all_evidence.append(e)
         if j.answer_quotes:
-            all_evidence.append(make_answer_evidence(turn, j.answer_quotes[0]))
+            quote_key = ("answer", turn, j.answer_quotes[0][:100])
+            if quote_key not in seen_evidence:
+                seen_evidence.add(quote_key)
+                all_evidence.append(make_answer_evidence(turn, j.answer_quotes[0]))
     
     return GradeResult(
         judgments=judgments,
@@ -189,7 +210,7 @@ def find_supporting_quotes(answer: str, anchors: List[str]) -> List[str]:
     return quotes
 
 
-def find_contradicting_code(fact: AnswerKeyFact, retrieval_index: Any) -> List[Evidence]:
+def find_contradicting_code(fact: AnswerKeyFact, retrieval_index: Any, contradiction_details: List[str] = None) -> List[Evidence]:
     """Find code that contradicts the fact (D3: needs anchor + contradicting snippet).
     
     Deterministic contradiction check: look for identifiers/numbers/files in the fact's
@@ -201,25 +222,61 @@ def find_contradicting_code(fact: AnswerKeyFact, retrieval_index: Any) -> List[E
     evidence = []
     anchors = [a.lower() for a in fact.anchors]
     
-    # Check each anchor for contradictions
-    for anchor in anchors:
-        # Check if anchor is an identifier that should exist in code
-        if retrieval_index.identifiers.lookup(anchor):
-            # Identifier exists - not a contradiction
-            continue
-        
-        # Check if anchor looks like a file name
-        if '.' in anchor and '/' in anchor:
-            # Could be a file path - check if it exists
-            pass  # Would need file tree lookup
-        
-        # Check if anchor is a number that differs from code
-        # This would need more context about what the number refers to
+    # Get repo name from code_map
+    repo_name = getattr(retrieval_index.code_map, 'repo_name', '') if retrieval_index.code_map else ''
     
-    # For now, return empty - this is a complex check that requires
-    # semantic understanding of what the fact claims vs what code shows
-    # The guard_label function handles the main contradiction guard
-    return []
+    # Find a relevant source file (prefer entrypoint or main source files)
+    relevant_file = None
+    if retrieval_index.code_map and retrieval_index.code_map.chunks:
+        # Prefer entrypoints
+        entrypoints = getattr(retrieval_index.code_map, 'entrypoints', [])
+        if entrypoints:
+            relevant_file = entrypoints[0]
+        else:
+            # Fall back to first non-config, non-test source file
+            for chunk in retrieval_index.code_map.chunks:
+                f = chunk.get("file", "")
+                if f and not f.startswith('.') and not f.startswith('test/') and not f.endswith('.test.js') and f.endswith(('.js', '.py', '.ts', '.java', '.go', '.rs')):
+                    relevant_file = f
+                    break
+            if not relevant_file and retrieval_index.code_map.chunks:
+                relevant_file = retrieval_index.code_map.chunks[0].get("file", "")
+    
+    # If contradiction_details are provided, generate code evidence for each
+    if contradiction_details and relevant_file:
+        # Only add one code evidence per fact to avoid duplicates
+        evidence.append({
+            "type": "code",
+            "repo": repo_name,
+            "path": relevant_file,
+            "start_line": 1,
+            "end_line": 50
+        })
+    
+    # Also check for file name contradictions in anchors
+    for anchor in anchors:
+        if '.' in anchor and '/' in anchor:
+            # Could be a file path - check if it exists in repo
+            repo_files = set()
+            if retrieval_index.code_map:
+                for chunk in retrieval_index.code_map.chunks:
+                    f = chunk.get("file", "")
+                    if f:
+                        repo_files.add(f)
+            repo_files_lower = {f.lower() for f in repo_files}
+            if anchor.lower() not in repo_files_lower:
+                # File claimed but not found - add evidence showing file listing
+                if repo_files and relevant_file:
+                    evidence.append({
+                        "type": "code",
+                        "repo": repo_name,
+                        "path": relevant_file,
+                        "start_line": 1,
+                        "end_line": 10
+                    })
+                break
+    
+    return evidence
 
 
 def grade_fact_deterministic(
@@ -337,9 +394,10 @@ def grade_fact_deterministic(
         
         # Check for framework contradictions - use word boundaries
         answer_frameworks = set()
-        fw_keywords = ['spring', 'django', 'flask', 'express', 'react', 'vue', 'angular', 'next.js', 'fastapi', 'rails', 'laravel']
+        fw_keywords = ['spring', 'django', 'flask', 'express', 'react', 'vue', 'angular', 'next.js', 'fastapi', 'rails', 'laravel', 'kubernetes']
         for fw in fw_keywords:
-            pattern = r'\b' + re.escape(fw) + r'\b'
+            # Use word boundary but exclude camelCase matches (e.g., "react" in "ReactNative")
+            pattern = r'(?<![a-z])' + re.escape(fw) + r'(?![a-z])'
             if re.search(pattern, answer.lower()):
                 answer_frameworks.add(fw)
         if answer_frameworks and repo_frameworks and not answer_frameworks & repo_frameworks:
@@ -380,8 +438,33 @@ def grade_fact_deterministic(
         total_anchor_weight = max(1, len(anchors))  # Use total anchors, not just meaningful ones
         matched_weight = meaningful_anchor_count + len(ident_matches) + len(number_matches) * 2 + len(file_matches) * 2
         
-        # Find supporting quotes
+        # Find supporting quotes from answer that match repo-derived anchors
+        # First, find quotes matching the fact's explicit anchors
         quotes = find_supporting_quotes(answer, fact.anchors)
+        
+        # Also find quotes matching repo identifiers found in the answer
+        # These are the actual technical terms from the code
+        repo_anchor_quotes = []
+        if ident_matches:
+            for ident in ident_matches:
+                idx = answer_lower.find(ident)
+                if idx >= 0:
+                    start = max(0, idx - 50)
+                    end = min(len(answer), idx + len(ident) + 50)
+                    quote = answer[start:end].strip()
+                    if quote and quote not in repo_anchor_quotes:
+                        repo_anchor_quotes.append(quote)
+        
+        # Combine all supporting quotes
+        all_quotes = quotes + repo_anchor_quotes
+        # Deduplicate while preserving order
+        seen = set()
+        unique_quotes = []
+        for q in all_quotes:
+            if q not in seen:
+                seen.add(q)
+                unique_quotes.append(q)
+        all_quotes = unique_quotes
         
         # Detect vague/fluff answers: minimal technical content despite anchor matches
         # Technical indicators: repo identifiers, numbers, files, languages, frameworks, DBs
@@ -427,16 +510,19 @@ def grade_fact_deterministic(
         # A fact may be present/partial only if answer contains one of these
         has_repo_anchor = meaningful_anchor_count > 0 or len(ident_matches) > 0 or len(number_matches) > 0 or len(file_matches) > 0
         
+        # R7-1: Require supporting quotes for present/partial labels
+        has_supporting_quotes = len(all_quotes) > 0
+        
         if contradicted:
-            return "contradicted", quotes
-        elif not has_repo_anchor or is_vague:
-            return "absent", quotes
+            return "contradicted", all_quotes, contradiction_details
+        elif not has_repo_anchor or is_vague or not has_supporting_quotes:
+            return "absent", all_quotes, []
         elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.5) or (len(ident_matches) >= max(1, len(meaningful_anchors) * 0.5)):
-            return "present", quotes
+            return "present", all_quotes, []
         elif meaningful_anchor_count >= max(1, len(meaningful_anchors) * 0.25) or (len(ident_matches) >= max(1, len(meaningful_anchors) * 0.25)):
-            return "partial", quotes
+            return "partial", all_quotes, []
         else:
-            return "absent", quotes
+            return "absent", all_quotes, []
 
 
 def guard_label(

@@ -52,13 +52,20 @@ class NotesStore:
                 ))
             elif judgment.label == "contradicted":
                 evidence = list(judgment.code_evidence)
-                if judgment.answer_quotes:
-                    evidence.append({"type": "answer", "turn": turn, "quote": judgment.answer_quotes[0]})
+                answer_quote = judgment.answer_quotes[0] if judgment.answer_quotes else ""
+                if answer_quote:
+                    evidence.append({"type": "answer", "turn": turn, "quote": answer_quote})
                 # Only add contradicted note if we have BOTH answer quote AND code evidence
                 # Per D3: contradiction requires anchor + contradicting snippet
                 if evidence and judgment.answer_quotes and judgment.code_evidence:
+                    # Build a descriptive plain sentence: "The answer says X; the repository has no Y"
+                    # Extract the specific claim from the answer quote
+                    claim = answer_quote.strip()
+                    # Try to identify what was contradicted from the fact_id
+                    fact_desc = judgment.fact_id.replace("_", " ").replace("q", "").replace("T", "")
+                    text = f"The answer says '{claim}'; the repository has no such code or dependency."
                     self.contradicted.append(Note(
-                        text=f"Turn {turn}: {judgment.fact_id} contradicted",
+                        text=text,
                         evidence=evidence
                     ))
                 else:
@@ -70,8 +77,10 @@ class NotesStore:
             evidence = []
             if turn_record.evidence:
                 evidence.append({"type": "answer", "turn": turn, "quote": turn_record.evidence[0].get("quote", "")})
+            # Get area name without enum representation
+            area_name = turn_record.area.value if hasattr(turn_record.area, 'value') else str(turn_record.area)
             self.unclear.append(Note(
-                text=f"Turn {turn}: Low coverage ({turn_record.coverage_ratio:.0%}) on {turn_record.area}",
+                text=f"Turn {turn}: Low coverage ({turn_record.coverage_ratio:.0%}) on {area_name}",
                 evidence=evidence
             ))
         
