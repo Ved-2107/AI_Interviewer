@@ -69,6 +69,11 @@ class InterviewerSystem:
         self.candidate_email = ""
         self.identity_resolved: Dict[str, bool] = {}
         
+        # Clarification tracking (R8-1)
+        self.pending_clarification: Optional[str] = None
+        self.clarification_for_turn: int = 0
+        self.clarification_asked: bool = False
+        
         # Temp directory for git bundles
         self.temp_dir = None
     
@@ -426,6 +431,29 @@ class InterviewerSystem:
                         "evidence": [],
                     }
             
+            # R8-1: Check for pending clarification question
+            if self.pending_clarification and not self.clarification_asked:
+                self.clarification_asked = True
+                self.clarification_for_turn = self.current_turn
+                return {
+                    "question": self.pending_clarification,
+                    "reason": "Clarification requested after contradiction",
+                    "area": self.current_area,
+                    "project": self.current_project,
+                    "evidence": [],
+                }
+            
+            # AI-only stop rule (H10)
+            if self.mode == InterviewMode.AI_ONLY:
+                if self._should_stop_ai_only():
+                    return {
+                        "question": None,
+                        "reason": "All areas covered or max attempts reached.",
+                        "area": None,
+                        "project": None,
+                        "evidence": [],
+                    }
+            
             # Get next planned question
             if self.current_turn <= len(self.plan):
                 plan_item = self.plan[self.current_turn - 1]
@@ -476,6 +504,9 @@ class InterviewerSystem:
     def asked(self, question: str) -> Dict:
         """Record the question actually asked."""
         self.current_question = question
+        # R8-1: Track when clarification question is asked
+        if self.pending_clarification and question == self.pending_clarification:
+            self.clarification_asked = True
         return {}
     
     def record(self, candidate_answer: str) -> Assessment:
@@ -542,6 +573,26 @@ class InterviewerSystem:
                 "pass" if grade.coverage_ratio >= 0.60 else ("partial" if grade.coverage_ratio >= 0.30 else "fail"))
             self.heuristics.record("H8_vagueness", grade.grounded_tokens, 0,
                 "vague" if grade.grounded_tokens == 0 else "grounded")
+            
+            # R8-1: Set pending clarification if contradiction detected
+            # Check if this turn has a contradiction that wasn't in previous turn
+            has_new_contradiction = False
+            if self.turn_records:
+                prev_contradictions = set()
+                if len(self.turn_records) >= 2:
+                    for j in self.turn_records[-2].judgments:
+                        if j.label == "contradicted":
+                            prev_contradictions.add(j.fact_id)
+                
+                for j in grade.judgments:
+                    if j.label == "contradicted" and j.fact_id not in prev_contradictions:
+                        has_new_contradiction = True
+                        break
+            
+            if has_new_contradiction and grade.follow_up:
+                self.pending_clarification = grade.follow_up
+                self.clarification_asked = False
+                self.clarification_for_turn = self.current_turn
             
             return {
                 "assessment": grade.assessment,

@@ -199,10 +199,18 @@ def find_supporting_quotes(answer: str, anchors: List[str]) -> List[str]:
     for anchor in anchors:
         anchor_lower = anchor.lower()
         if anchor_lower in answer_lower:
-            # Find surrounding context (up to 100 chars)
+            # Find surrounding context (up to 100 chars), expand to word boundaries
             idx = answer_lower.index(anchor_lower)
             start = max(0, idx - 50)
             end = min(len(answer), idx + len(anchor) + 50)
+            
+            # Expand start to word boundary
+            while start > 0 and answer[start-1].isalnum():
+                start -= 1
+            # Expand end to word boundary
+            while end < len(answer) and answer[end].isalnum():
+                end += 1
+            
             quote = answer[start:end].strip()
             if quote and quote not in quotes:
                 quotes.append(quote)
@@ -225,55 +233,84 @@ def find_contradicting_code(fact: AnswerKeyFact, retrieval_index: Any, contradic
     # Get repo name from code_map
     repo_name = getattr(retrieval_index.code_map, 'repo_name', '') if retrieval_index.code_map else ''
     
-    # Find a relevant source file (prefer entrypoint or main source files)
-    relevant_file = None
+    # Get all files in repo with their line counts
+    repo_files = {}
     if retrieval_index.code_map and retrieval_index.code_map.chunks:
-        # Prefer entrypoints
-        entrypoints = getattr(retrieval_index.code_map, 'entrypoints', [])
-        if entrypoints:
-            relevant_file = entrypoints[0]
-        else:
-            # Fall back to first non-config, non-test source file
-            for chunk in retrieval_index.code_map.chunks:
-                f = chunk.get("file", "")
-                if f and not f.startswith('.') and not f.startswith('test/') and not f.endswith('.test.js') and f.endswith(('.js', '.py', '.ts', '.java', '.go', '.rs')):
-                    relevant_file = f
-                    break
-            if not relevant_file and retrieval_index.code_map.chunks:
-                relevant_file = retrieval_index.code_map.chunks[0].get("file", "")
+        file_lines = {}
+        for chunk in retrieval_index.code_map.chunks:
+            f = chunk.get("file", "")
+            end_line = chunk.get("end_line", 0)
+            if f:
+                if f not in file_lines or end_line > file_lines[f]:
+                    file_lines[f] = end_line
+        repo_files = file_lines
     
-    # If contradiction_details are provided, generate code evidence for each
-    if contradiction_details and relevant_file:
-        # Only add one code evidence per fact to avoid duplicates
+    # Find relevant files for different contradiction types
+    entrypoint_file = None
+    package_file = None
+    entrypoints = getattr(retrieval_index.code_map, 'entrypoints', []) if retrieval_index.code_map else []
+    if entrypoints:
+        entrypoint_file = entrypoints[0]
+    package_file = "package.json" if "package.json" in repo_files else None
+    
+    # Track files already added to avoid duplicates
+    added_files = set()
+    
+    def add_code_evidence(path: str, start_line: int = 1, end_line: int = None):
+        """Add code evidence for a file, deduplicating by path."""
+        if path in added_files or path not in repo_files:
+            return
+        if end_line is None:
+            end_line = repo_files[path]
+        end_line = min(end_line, repo_files[path])
         evidence.append({
             "type": "code",
             "repo": repo_name,
-            "path": relevant_file,
+            "path": path,
             "start_line": 1,
-            "end_line": 50
+            "end_line": end_line
         })
+        added_files.add(path)
+    
+    # If contradiction_details are provided, generate specific code evidence for each
+    if contradiction_details:
+        for detail in contradiction_details:
+            detail_lower = detail.lower()
+            if "language" in detail_lower or "javascript" in detail_lower or "java" in detail_lower or "spring" in detail_lower:
+                # Language/framework contradiction - use entrypoint to show real language
+                if entrypoint_file and entrypoint_file in repo_files:
+                    add_code_evidence(entrypoint_file)
+                elif repo_files:
+                    # Fallback to first source file
+                    first_file = next((f for f in repo_files if f.endswith(('.js', '.py', '.ts', '.java', '.go', '.rs'))), None)
+                    if first_file:
+                        add_code_evidence(first_file)
+            elif "database" in detail_lower or "postgresql" in detail_lower or "redis" in detail_lower or "mysql" in detail_lower:
+                # Database contradiction - use package.json to show dependencies
+                if package_file and package_file in repo_files:
+                    add_code_evidence(package_file)
+                elif repo_files:
+                    first_file = next(iter(repo_files))
+                    add_code_evidence(first_file)
+            elif "framework" in detail_lower or "kubernetes" in detail_lower or "react" in detail_lower:
+                # Framework contradiction - use package.json or entrypoint
+                if package_file and package_file in repo_files:
+                    add_code_evidence(package_file)
+                elif entrypoint_file and entrypoint_file in repo_files:
+                    add_code_evidence(entrypoint_file)
+            elif "file" in detail_lower:
+                # File not found contradiction - show file listing or first file
+                if repo_files:
+                    first_file = next(iter(repo_files))
+                    add_code_evidence(first_file, end_line=min(10, repo_files[first_file]))
     
     # Also check for file name contradictions in anchors
     for anchor in anchors:
         if '.' in anchor and '/' in anchor:
-            # Could be a file path - check if it exists in repo
-            repo_files = set()
-            if retrieval_index.code_map:
-                for chunk in retrieval_index.code_map.chunks:
-                    f = chunk.get("file", "")
-                    if f:
-                        repo_files.add(f)
-            repo_files_lower = {f.lower() for f in repo_files}
-            if anchor.lower() not in repo_files_lower:
-                # File claimed but not found - add evidence showing file listing
-                if repo_files and relevant_file:
-                    evidence.append({
-                        "type": "code",
-                        "repo": repo_name,
-                        "path": relevant_file,
-                        "start_line": 1,
-                        "end_line": 10
-                    })
+            if anchor.lower() not in {f.lower() for f in repo_files}:
+                if repo_files:
+                    first_file = next(iter(repo_files))
+                    add_code_evidence(first_file, end_line=min(10, repo_files[first_file]))
                 break
     
     return evidence
@@ -298,7 +335,10 @@ def grade_fact_deterministic(
         # Common English words that appear in repo identifiers (comments, strings, generic vars)
         'great', 'while', 'project', 'things', 'good', 'many', 'clear', 'flow', 'module', 'case', 'well',
         'learn', 'build', 'experience', 'design', 'clean', 'scalable', 'useful', 'thing', 'lot',
-        'structured', 'handles', 'cases', 'learned', 'building', 'robust', 'handle', 'structur', 'modules', 'not'}
+        'structured', 'handles', 'cases', 'learned', 'building', 'robust', 'handle', 'structur', 'modules', 'not',
+        # Additional common words from repo identifiers
+        'file', 'server', 'called', 'using', 'service', 'web', 'boot', 'called', 'with', 'file', 'server',
+        'and', 'the', 'is', 'it', 'this', 'that', 'for', 'of', 'to', 'in', 'on', 'at', 'by', 'from', 'as'}
     
     # Extract identifiers from answer that exist in repo
     repo_idents = set()
@@ -455,8 +495,43 @@ def grade_fact_deterministic(
                     if quote and quote not in repo_anchor_quotes:
                         repo_anchor_quotes.append(quote)
         
+        # For contradicted facts, also extract quotes around the contradicted terms
+        contradicted_quotes = []
+        if contradicted:
+            # Extract terms from contradiction_details and find them in the answer
+            contradicted_terms = set()
+            for detail in contradiction_details:
+                detail_lower = detail.lower()
+                # Extract specific terms that were contradicted
+                if "language" in detail_lower:
+                    for lang in ['java', 'javascript', 'typescript', 'python', 'go', 'rust', 'c++', 'c#', 'ruby', 'php', 'swift', 'kotlin']:
+                        if lang in detail_lower:
+                            contradicted_terms.add(lang)
+                elif "framework" in detail_lower:
+                    for fw in ['spring', 'django', 'flask', 'express', 'react', 'vue', 'angular', 'next.js', 'fastapi', 'rails', 'laravel', 'kubernetes']:
+                        if fw in detail_lower:
+                            contradicted_terms.add(fw)
+                elif "database" in detail_lower:
+                    for db in ['postgresql', 'postgres', 'mysql', 'redis', 'mongodb', 'sqlite', 'sqlite3', 'mariadb', 'oracle', 'sql server']:
+                        if db in detail_lower:
+                            contradicted_terms.add(db)
+                elif "file" in detail_lower:
+                    # Extract file names from detail
+                    file_matches = re.findall(r"'([^']+\.\w+)'", detail)
+                    for fm in file_matches:
+                        contradicted_terms.add(fm)
+            
+            for term in contradicted_terms:
+                idx = answer_lower.find(term)
+                if idx >= 0:
+                    start = max(0, idx - 50)
+                    end = min(len(answer), idx + len(term) + 50)
+                    quote = answer[start:end].strip()
+                    if quote and quote not in contradicted_quotes:
+                        contradicted_quotes.append(quote)
+        
         # Combine all supporting quotes
-        all_quotes = quotes + repo_anchor_quotes
+        all_quotes = quotes + repo_anchor_quotes + contradicted_quotes
         # Deduplicate while preserving order
         seen = set()
         unique_quotes = []
@@ -605,14 +680,40 @@ def determine_follow_up(judgments: List[Judgment], coverage: float, plan_area: O
     gaps = []
     for j in judgments:
         if j.label in ("absent", "partial"):
-            gaps.append(get_fact_text(j.fact_id))
+            gaps.append((j.fact_id, get_fact_text(j.fact_id)))
     
     if not gaps:
         return None
     
-    # Return a human-readable follow-up hint
-    gap_text = ", ".join(gaps[:2])
-    return f"Follow up on: {gap_text}"
+    # Generate natural follow-up questions based on missing facts
+    # Use the first two gaps to form a natural question
+    follow_up_questions = []
+    seen_questions = set()
+    for fact_id, fact_text in gaps[:2]:
+        # Generate specific question based on fact type
+        fact_lower = fact_text.lower()
+        if "purpose" in fact_lower or "entrypoint" in fact_lower or "main" in fact_lower or "start" in fact_lower or "run" in fact_lower:
+            q = "Which file starts the application, and what does it initialize first?"
+        elif "flow" in fact_lower or "process" in fact_lower or "handle" in fact_lower or "call" in fact_lower or "step" in fact_lower:
+            q = "Can you walk through the core data flow from input to output?"
+        elif "component" in fact_lower or "module" in fact_lower or "function" in fact_lower or "class" in fact_lower:
+            q = "What are the key modules or functions in this flow, and how do they interact?"
+        elif "tradeoff" in fact_lower or "why" in fact_lower or "choice" in fact_lower or "design" in fact_lower:
+            q = "What trade-offs did you consider, and why did you choose this approach?"
+        elif "bottleneck" in fact_lower or "optimiz" in fact_lower or "performance" in fact_lower:
+            q = "Where is the main performance bottleneck, and how did you address it?"
+        elif "output" in fact_lower or "result" in fact_lower or "produce" in fact_lower:
+            q = "What does the system produce as output, and in what format?"
+        else:
+            q = "Can you elaborate on {}?".format(fact_text)
+        
+        if q not in seen_questions:
+            seen_questions.add(q)
+            follow_up_questions.append(q)
+    
+    if follow_up_questions:
+        return " ".join(follow_up_questions[:2])
+    return None
 
 
 # LLM Judge wrapper

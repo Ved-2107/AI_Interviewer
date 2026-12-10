@@ -64,10 +64,12 @@ class NotesStore:
                     # Try to identify what was contradicted from the fact_id
                     fact_desc = judgment.fact_id.replace("_", " ").replace("q", "").replace("T", "")
                     text = f"The answer says '{claim}'; the repository has no such code or dependency."
-                    self.contradicted.append(Note(
-                        text=text,
-                        evidence=evidence
-                    ))
+                    # Deduplicate by claim text
+                    if not any(n["text"] == text for n in self.contradicted):
+                        self.contradicted.append(Note(
+                            text=text,
+                            evidence=evidence
+                        ))
                 else:
                     # Without both, treat as absent (unverifiable claim)
                     pass

@@ -155,8 +155,9 @@ def compute_project_verdict(
     # Unique turns with contradictions (one turn = one event even if multiple facts)
     unique_contradiction_turns = sorted(set(contradiction_turns))
     
-    # Check if clarification question was asked after first contradiction
+    # Check if clarification question was asked AND answered after first contradiction
     clarification_asked = False
+    clarification_answered = False
     if len(unique_contradiction_turns) >= 1:
         first_contradiction_turn = unique_contradiction_turns[0]
         # Check if any subsequent turn has a follow_up that is a clarification question
@@ -166,10 +167,17 @@ def compute_project_verdict(
                 follow_up_lower = t.follow_up.lower()
                 if any(kw in follow_up_lower for kw in ['clarif', 'point to', 'where is', 'show me', 'evidence', 'contradict', 'could not find', 'not found']):
                     clarification_asked = True
+                    # Check if this clarification was answered (i.e., there's a turn after the clarification question)
+                    # The clarification is the question for turn N, so we look for turn N+1
+                    for t2 in project_turns:
+                        if t2.turn == t.turn + 1:
+                            clarification_answered = True
+                            break
                     break
     
-    # Not Author requires: >= 2 different turns with contradicted facts (with evidence) AND clarification asked
-    not_author = len(unique_contradiction_turns) >= 2 and clarification_asked
+    # Not Author requires: >= 2 different turns with contradicted facts (with evidence) 
+    # AND clarification asked AND answered
+    not_author = len(unique_contradiction_turns) >= 2 and clarification_asked and clarification_answered
     
     # Check for Author: need >= 2 graded turns with coverage >= H6 pass (0.6), 
     # including at least one history-anchored ownership probe, and no unresolved contradictions
@@ -273,16 +281,19 @@ def compute_job_fit(
             level = None
             evidence = [{"type": "job_description", "quote": req}]
         else:
-            # Compute level from turns
+            # Compute level from turns - require interview evidence for level >= 2
             covered = sum(1 for t in req_turns if t.coverage_ratio >= 0.6)
             total = len(req_turns)
             
-            if covered == total and total > 0:
-                level = 3  # Strong evidence
-            elif covered > 0:
+            # Check if there are any real interview answers (non-zero coverage)
+            has_interview_evidence = any(t.coverage_ratio > 0 for t in req_turns)
+            
+            if covered == total and total > 0 and has_interview_evidence:
+                level = 3  # Strong evidence - all tagged turns have good coverage
+            elif covered > 0 and has_interview_evidence:
                 level = 2
             else:
-                level = 1
+                level = 1 if has_interview_evidence else None
             
             evidence = [{"type": "job_description", "quote": req}]
             for t in req_turns:
