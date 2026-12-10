@@ -241,7 +241,7 @@ def grade_fact_deterministic(
         # Common English words that appear in repo identifiers (comments, strings, generic vars)
         'great', 'while', 'project', 'things', 'good', 'many', 'clear', 'flow', 'module', 'case', 'well',
         'learn', 'build', 'experience', 'design', 'clean', 'scalable', 'useful', 'thing', 'lot',
-        'structured', 'handles', 'cases', 'learned', 'building', 'robust', 'handle', 'structur', 'modules'}
+        'structured', 'handles', 'cases', 'learned', 'building', 'robust', 'handle', 'structur', 'modules', 'not'}
     
     # Extract identifiers from answer that exist in repo
     repo_idents = set()
