@@ -1,0 +1,12 @@
+{
+  "turns": [
+    {
+      "question": null,
+      "answer": "It is a Java Spring Boot web service using PostgreSQL and Redis with a file called server.py."
+    },
+    {
+      "question": null,
+      "answer": "It uses Kubernetes and the ReactNative frontend."
+    }
+  ]
+}

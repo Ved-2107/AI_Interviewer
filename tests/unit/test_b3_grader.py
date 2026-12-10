@@ -1,34 +1,33 @@
 """Tests for B3: Grader should not give 100% to wrong answers."""
 
 import sys
-sys.path.insert(0, r'D:\Downloads\ai-interviewer')
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from interviewer.judge import grade_fact_deterministic
 from interviewer.types import AnswerKeyFact
 
 
-def test_grader_wrong_answer_is_contradicted():
+def test_grader_wrong_answer_is_contradicted(candidate_01_dir):
     """Test that wrong answer (Java Spring Boot for JS project) is contradicted."""
     from interviewer.core import InterviewerSystem
     from interviewer.judge import grade_fact_deterministic
     from interviewer.types import AnswerKeyFact
-    from interviewer.repo import extract_git_facts, build_code_map, build_retrieval_index, parse_build_info
-    import tempfile, subprocess, os
 
     system = InterviewerSystem()
-    resume = {'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}
+    resume = {'text_path': str(candidate_01_dir / "resume.txt")}
     repos = [
-        {'name': 'tlawng-raft', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\tlawng-raft.bundle', 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
-        {'name': 'selfchat', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\selfchat.bundle', 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
+        {'name': 'tlawng-raft', 'path': str(candidate_01_dir / "repos" / "tlawng-raft.bundle"), 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
+        {'name': 'selfchat', 'path': str(candidate_01_dir / "repos" / "selfchat.bundle"), 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
     ]
-    job_description = {'path': r'D:\Downloads\iicpc\candidates\candidate_01\job_description.md'}
+    job_description = {'path': str(candidate_01_dir / "job_description.md")}
     build_results = [
         {'repo': 'tlawng-raft', 'status': 'success', 'build_log': '', 'run_output': 'Ran 61 tests in 0.051s\nOK', 'exit_codes': {'build': 0}},
         {'repo': 'selfchat', 'status': 'success', 'build_log': '', 'run_output': '', 'exit_codes': {'build': 0}}
     ]
 
     system = InterviewerSystem()
-    brief = system.start(resume={'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
+    brief = system.start(resume=resume, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
 
     ri = system.retrieval_indices['tlawng-raft']
     fact = AnswerKeyFact(fact_id='T1_what_purpose', text='Candidate describes the project purpose', evidence=[], anchors=['purpose', 'function', 'does', 'project'])
@@ -39,26 +38,26 @@ def test_grader_wrong_answer_is_contradicted():
     assert label == 'contradicted', f"Wrong answer should be contradicted, got {label}"
 
 
-def test_correct_long_answer_is_present():
+def test_correct_long_answer_is_present(candidate_01_dir):
     """Test that correct long answer gets 'present'."""
     from interviewer.core import InterviewerSystem
     from interviewer.judge import grade_fact_deterministic
     from interviewer.types import AnswerKeyFact
 
     system = InterviewerSystem()
-    resume = {'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}
+    resume = {'text_path': str(candidate_01_dir / "resume.txt")}
     repos = [
-        {'name': 'tlawng-raft', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\tlawng-raft.bundle', 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
-        {'name': 'selfchat', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\selfchat.bundle', 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
+        {'name': 'tlawng-raft', 'path': str(candidate_01_dir / "repos" / "tlawng-raft.bundle"), 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
+        {'name': 'selfchat', 'path': str(candidate_01_dir / "repos" / "selfchat.bundle"), 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
     ]
-    job_description = {'path': r'D:\Downloads\iicpc\candidates\candidate_01\job_description.md'}
+    job_description = {'path': str(candidate_01_dir / "job_description.md")}
     build_results = [
         {'repo': 'tlawng-raft', 'status': 'success', 'build_log': '', 'run_output': 'Ran 61 tests in 0.051s\nOK', 'exit_codes': {'build': 0}},
         {'repo': 'selfchat', 'status': 'success', 'build_log': '', 'run_output': '', 'exit_codes': {'build': 0}}
     ]
 
     system = InterviewerSystem()
-    brief = system.start(resume={'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
+    brief = system.start(resume=resume, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
 
     ri = system.retrieval_indices['tlawng-raft']
     fact = AnswerKeyFact(fact_id='T1_what_purpose', text='Candidate describes the project purpose', evidence=[], anchors=['purpose', 'function', 'does', 'project'])
@@ -69,26 +68,26 @@ def test_correct_long_answer_is_present():
     assert label == 'present', f"Correct long answer should be present, got {label}"
 
 
-def test_correct_short_answer_matches_long():
+def test_correct_short_answer_matches_long(candidate_01_dir):
     """Test that short correct answer scores similarly to long correct answer."""
     from interviewer.core import InterviewerSystem
     from interviewer.judge import grade_fact_deterministic
     from interviewer.types import AnswerKeyFact
 
     system = InterviewerSystem()
-    resume = {'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}
+    resume = {'text_path': str(candidate_01_dir / "resume.txt")}
     repos = [
-        {'name': 'tlawng-raft', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\tlawng-raft.bundle', 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
-        {'name': 'selfchat', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\selfchat.bundle', 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
+        {'name': 'tlawng-raft', 'path': str(candidate_01_dir / "repos" / "tlawng-raft.bundle"), 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
+        {'name': 'selfchat', 'path': str(candidate_01_dir / "repos" / "selfchat.bundle"), 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
     ]
-    job_description = {'path': r'D:\Downloads\iicpc\candidates\candidate_01\job_description.md'}
+    job_description = {'path': str(candidate_01_dir / "job_description.md")}
     build_results = [
         {'repo': 'tlawng-raft', 'status': 'success', 'build_log': '', 'run_output': 'Ran 61 tests in 0.051s\nOK', 'exit_codes': {'build': 0}},
         {'repo': 'selfchat', 'status': 'success', 'build_log': '', 'run_output': '', 'exit_codes': {'build': 0}}
     ]
 
     system = InterviewerSystem()
-    brief = system.start(resume={'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
+    brief = system.start(resume=resume, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
 
     ri = system.retrieval_indices['tlawng-raft']
     fact = AnswerKeyFact(fact_id='T1_what_purpose', text='Candidate describes the project purpose', evidence=[], anchors=['purpose', 'function', 'does', 'project'])
@@ -114,8 +113,9 @@ def test_empty_answer_is_absent():
 
 
 if __name__ == '__main__':
-    test_grader_wrong_answer_is_contradicted()
-    test_correct_long_answer_is_present()
-    test_correct_short_answer_matches_long()
-    test_empty_answer_is_absent()
-    print('All B3 tests passed!')
+    # Manual test runner for when STARTER_KIT_DIR is not set
+    import os
+    if os.environ.get("STARTER_KIT_DIR"):
+        print('Run with pytest for full test suite')
+    else:
+        print('Set STARTER_KIT_DIR to run all tests')

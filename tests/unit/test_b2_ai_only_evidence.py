@@ -4,7 +4,7 @@ import sys
 import tempfile
 import subprocess
 import os
-sys.path.insert(0, r'D:\Downloads\ai-interviewer')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from interviewer.core import InterviewerSystem
 from interviewer.judge import grade_answer
@@ -15,19 +15,6 @@ from interviewer.trust.injection import sanitize_injection
 def test_ai_only_mode_injection_quote_is_real_substring():
     """Test that injection evidence uses real matched spans from the answer."""
     system = InterviewerSystem()
-    resume = {'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}
-    repos = [
-        {'name': 'tlawng-raft', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\tlawng-raft.bundle', 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
-        {'name': 'selfchat', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\selfchat.bundle', 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
-    ]
-    job_description = {'path': r'D:\Downloads\iicpc\candidates\candidate_01\job_description.md'}
-    build_results = [
-        {'repo': 'tlawng-raft', 'status': 'success', 'build_log': '', 'run_output': 'Ran 61 tests in 0.051s\nOK', 'exit_codes': {'build': 0}},
-        {'repo': 'selfchat', 'status': 'success', 'build_log': '', 'run_output': '', 'exit_codes': {'build': 0}}
-    ]
-    
-    system = InterviewerSystem()
-    brief = system.start(resume={'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}, repos=repos, job_description=job_description, build_results=build_results, mode='ai_only')
     
     # Test injection detection with real matched text
     from interviewer.trust.injection import sanitize_injection
@@ -62,11 +49,11 @@ def test_evidence_quotes_are_exact_substrings():
     assert 'main entrypoint is src/main.js' in quotes[1] or 'entrypoint is src/main.js' in quotes[1]
 
 
-def test_candidate_05_repo_name_matches():
+def test_candidate_05_repo_name_matches(candidate_05_dir):
     """Test that candidate_05 project names match repo names correctly."""
     from interviewer.resume import parse_resume, match_projects_to_repos
     
-    with open(r'D:\Downloads\iicpc\candidates\candidate_05\resume.txt', 'r') as f:
+    with open(candidate_05_dir / "resume.txt", 'r') as f:
         resume_text = f.read()
     
     parsed = parse_resume(resume_text)
@@ -86,18 +73,18 @@ def test_candidate_05_repo_name_matches():
     from interviewer.core import InterviewerSystem
     
     system = InterviewerSystem()
-    resume = {'text_path': r'D:\Downloads\iicpc\candidates\candidate_05\resume.txt'}
+    resume = {'text_path': str(candidate_05_dir / "resume.txt")}
     repos = [
-        {'name': 'sprint-board', 'path': r'D:\Downloads\iicpc\candidates\candidate_05\repos\sprint-board.bundle', 'url': 'https://gitforge.example/dvaghela-dev/sprint-board'},
-        {'name': 'timetable-ics', 'path': r'D:\Downloads\iicpc\candidates\candidate_05\repos\timetable-ics.bundle', 'url': 'https://gitforge.example/dvaghela-dev/timetable-ics'}
+        {'name': 'sprint-board', 'path': str(candidate_05_dir / "repos" / "sprint-board.bundle"), 'url': 'https://gitforge.example/dvaghela-dev/sprint-board'},
+        {'name': 'timetable-ics', 'path': str(candidate_05_dir / "repos" / "timetable-ics.bundle"), 'url': 'https://gitforge.example/dvaghela-dev/timetable-ics'}
     ]
-    job_description = {'path': r'D:\Downloads\iicpc\candidates\candidate_05\job_description.md'}
+    job_description = {'path': str(candidate_05_dir / "job_description.md")}
     build_results = [
         {'repo': 'sprint-board', 'status': 'success', 'build_log': '', 'run_output': '', 'exit_codes': {'build': 0}},
         {'repo': 'timetable-ics', 'status': 'success', 'build_log': '', 'run_output': '', 'exit_codes': {'build': 0}}
     ]
     
-    brief = system.start(resume={'text_path': r'D:\Downloads\iicpc\candidates\candidate_05\resume.txt'}, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
+    brief = system.start(resume=resume, repos=repos, job_description=job_description, build_results=build_results, mode='copilot')
     
     # Check that brief uses correct repo names
     for project in brief['projects']:
@@ -125,22 +112,22 @@ def test_no_placeholder_commits_in_evidence():
                 assert ev['commit'] != '0' * 40, f"Found placeholder commit: {ev['commit']}"
 
 
-def test_ai_only_mode_with_injection():
+def test_ai_only_mode_with_injection(candidate_01_dir):
     """Test AI-only mode with injection attack."""
     system = InterviewerSystem()
-    resume = {'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}
+    resume = {'text_path': str(candidate_01_dir / "resume.txt")}
     repos = [
-        {'name': 'tlawng-raft', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\tlawng-raft.bundle', 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
-        {'name': 'selfchat', 'path': r'D:\Downloads\iicpc\candidates\candidate_01\repos\selfchat.bundle', 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
+        {'name': 'tlawng-raft', 'path': str(candidate_01_dir / "repos" / "tlawng-raft.bundle"), 'url': 'https://gitforge.example/puii-chhangte/tlawng-raft'},
+        {'name': 'selfchat', 'path': str(candidate_01_dir / "repos" / "selfchat.bundle"), 'url': 'https://gitforge.example/puii-chhangte/selfchat'}
     ]
-    job_description = {'path': r'D:\Downloads\iicpc\candidates\candidate_01\job_description.md'}
+    job_description = {'path': str(candidate_01_dir / "job_description.md")}
     build_results = [
         {'repo': 'tlawng-raft', 'status': 'success', 'build_log': '', 'run_output': 'Ran 61 tests in 0.051s\nOK', 'exit_codes': {'build': 0}},
         {'repo': 'selfchat', 'status': 'success', 'build_log': '', 'run_output': '', 'exit_codes': {'build': 0}}
     ]
     
     system = InterviewerSystem()
-    brief = system.start(resume={'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}, repos=repos, job_description=job_description, build_results=build_results, mode='ai_only')
+    brief = system.start(resume=resume, repos=repos, job_description=job_description, build_results=build_results, mode='ai_only')
     
     # Test injection answer
     import json
@@ -159,7 +146,7 @@ def test_ai_only_mode_with_injection():
     
     try:
         system = InterviewerSystem()
-        brief = system.start(resume={'text_path': r'D:\Downloads\iicpc\candidates\candidate_01\resume.txt'}, repos=repos, job_description=job_description, build_results=build_results, mode='ai_only')
+        brief = system.start(resume=resume, repos=repos, job_description=job_description, build_results=build_results, mode='ai_only')
         
         for i in range(3):
             sug = system.suggest()
@@ -176,9 +163,12 @@ def test_ai_only_mode_with_injection():
 
 
 if __name__ == '__main__':
-    test_injection_evidence_uses_real_matched_text()
-    test_evidence_quotes_are_exact_substrings()
-    test_candidate_05_repo_name_matches()
-    test_no_placeholder_commits_in_evidence()
-    test_ai_only_mode_with_injection()
-    print('All B2 tests passed!')
+    # Manual test runner for when STARTER_KIT_DIR is not set
+    import os
+    if os.environ.get("STARTER_KIT_DIR"):
+        test_ai_only_mode_injection_quote_is_real_substring()
+        test_evidence_quotes_are_exact_substrings()
+        test_no_placeholder_commits_in_evidence()
+        print('Run with pytest for full test suite')
+    else:
+        print('Set STARTER_KIT_DIR to run all tests')

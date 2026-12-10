@@ -3,7 +3,7 @@
 import sys
 import tempfile
 import os
-sys.path.insert(0, r'D:\Downloads\ai-interviewer')
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from interviewer.verify import verify_counted_claim
 from interviewer.repo.buildinfo import parse_build_info
@@ -41,10 +41,10 @@ def test_verify_counted_claim_from_run_output():
     assert 'run output' in result[2], f"Expected 'run output' in details, got: {result[2]}"
 
 
-def test_verify_counted_claim_from_build_log():
+def test_verify_counted_claim_from_build_log(candidate_03_dir):
     """Test that test count is read from build.log when run_output is empty."""
     # Use the build.log from candidate_03's parcel-tracker build_results
-    build_log_path = r'D:\Downloads\iicpc\candidates\candidate_03\build_results\parcel-tracker\build.log'
+    build_log_path = candidate_03_dir / "build_results" / "parcel-tracker" / "build.log"
     with open(build_log_path, 'r') as f:
         build_log_content = f.read()
     
@@ -74,9 +74,9 @@ def test_verify_counted_claim_from_build_log():
     assert 'build log' in result[2], f"Expected 'build log' in details, got: {result[2]}"
 
 
-def test_verify_counted_claim_roomsplit():
+def test_verify_counted_claim_roomsplit(candidate_03_dir):
     """Test roomsplit 26 tests claim from build.log."""
-    build_log_path = r'D:\Downloads\iicpc\candidates\candidate_03\build_results\roomsplit\build.log'
+    build_log_path = candidate_03_dir / "build_results" / "roomsplit" / "build.log"
     with open(build_log_path, 'r') as f:
         build_log_content = f.read()
     
@@ -89,7 +89,7 @@ def test_verify_counted_claim_roomsplit():
     
     gf = MockGitFacts()
     
-    build_result = {'repo': 'roomsplit', 'status': 'success', 'build_log': open(r'D:\Downloads\iicpc\candidates\candidate_03\build_results\roomsplit\build.log', 'r').read(), 'run_output': '', 'exit_codes': {'build': 0}}
+    build_result = {'repo': 'roomsplit', 'status': 'success', 'build_log': build_log_content, 'run_output': '', 'exit_codes': {'build': 0}}
     bi = parse_build_info(build_result)
     
     claim = 'The settle command pairs the people who owe with the people who are owed in name order, so the list of payments stays the same from week to week. Covered by 26 unit tests, some with random data.'
@@ -98,9 +98,9 @@ def test_verify_counted_claim_roomsplit():
     assert 'build log' in result[2], f"Expected 'build log' in details, got: {result[2]}"
 
 
-def test_verify_counted_claim_logtally():
+def test_verify_counted_claim_logtally(candidate_04_dir):
     """Test logtally 8 unit tests claim from build.log."""
-    build_log_path = r'D:\Downloads\iicpc\candidates\candidate_04\build_results\logtally\build.log'
+    build_log_path = candidate_04_dir / "build_results" / "logtally" / "build.log"
     with open(build_log_path, 'r') as f:
         build_log_content = f.read()
     
@@ -113,7 +113,7 @@ def test_verify_counted_claim_logtally():
     
     gf = MockGitFacts()
     
-    build_result = {'repo': 'logtally', 'status': 'success', 'build_log': open(r'D:\Downloads\iicpc\candidates\candidate_04\build_results\logtally\build.log', 'r').read(), 'run_output': '', 'exit_codes': {'build': 0}}
+    build_result = {'repo': 'logtally', 'status': 'success', 'build_log': build_log_content, 'run_output': '', 'exit_codes': {'build': 0}}
     bi = parse_build_info(build_result)
     
     claim = '8 unit tests written with unittest.'
@@ -148,9 +148,11 @@ def test_contradicted_claim_without_evidence_is_unverifiable():
 
 
 if __name__ == '__main__':
-    test_verify_counted_claim_from_run_output()
-    test_verify_counted_claim_from_build_log()
-    test_verify_counted_claim_roomsplit()
-    test_verify_counted_claim_logtally()
-    test_contradicted_claim_without_evidence_is_unverifiable()
-    print('All B1 tests passed!')
+    # Manual test runner for when STARTER_KIT_DIR is not set
+    import os
+    if os.environ.get("STARTER_KIT_DIR"):
+        test_verify_counted_claim_from_run_output()
+        # Other tests need STARTER_KIT_DIR
+        print('Run with pytest for full test suite')
+    else:
+        print('Set STARTER_KIT_DIR to run all tests')

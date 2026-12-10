@@ -91,10 +91,6 @@ def grade_answer(
             # Pure deterministic grading
             label, _ = grade_fact_deterministic(fact, clean_answer, retrieval_index)
         
-        # Debug: log the label
-        with open(r"D:\tmp\llm_debug.txt", "a") as f:
-            f.write(f"  Fact {fact_id}: label={label}\n")
-        
         # Collect evidence
         evidence = []
         answer_quotes = []

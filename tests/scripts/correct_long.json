@@ -1,0 +1,12 @@
+{
+  "turns": [
+    {
+      "question": null,
+      "answer": "Tlawng Raft is a 2D canvas game written in plain JavaScript with no libraries. You steer a raft down a river and avoid obstacles. It uses a fixed timestep of 1/60 second and a seeded random number generator, so any river can be replayed from its seed."
+    },
+    {
+      "question": null,
+      "answer": "The game loop runs at a fixed timestep, the seeded generator builds the river, and the canvas renderer draws each frame."
+    }
+  ]
+}

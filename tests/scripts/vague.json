@@ -1,0 +1,12 @@
+{
+  "turns": [
+    {
+      "question": null,
+      "answer": "It is a project that does useful things and I learned a lot while building it, it was a great experience and the design is clean and scalable."
+    },
+    {
+      "question": null,
+      "answer": "It is well structured, handles many cases and is robust, with a clear flow and good modules."
+    }
+  ]
+}
