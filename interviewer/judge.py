@@ -356,7 +356,13 @@ def grade_fact_deterministic(
         'like', 'use', 'work', 'run', 'start', 'stop', 'begin', 'end', 'create', 'delete', 'update',
         'read', 'write', 'open', 'close', 'save', 'load', 'send', 'receive', 'get', 'set', 'add',
         'remove', 'check', 'validate', 'parse', 'format', 'convert', 'transform', 'process',
-        'handle', 'manage', 'control', 'execute', 'perform', 'calculate', 'compute', 'generate'}
+        'handle', 'manage', 'control', 'execute', 'perform', 'calculate', 'compute', 'generate',
+        # Question words and common function words that appear in identifiers
+        'what', 'which', 'who', 'when', 'where', 'why', 'how', 'whom', 'whose',
+        'there', 'here', 'then', 'now', 'just', 'only', 'also', 'even', 'still',
+        'each', 'every', 'both', 'either', 'neither', 'any', 'some', 'none',
+        'make', 'take', 'give', 'put', 'call', 'find', 'look', 'see', 'show',
+        'tell', 'ask', 'answer', 'reply', 'explain', 'describe', 'define'}
     
     # Extract identifiers from answer that exist in repo
     repo_idents = set()
