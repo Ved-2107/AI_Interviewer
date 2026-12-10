@@ -78,7 +78,9 @@ class NotesStore:
         if turn_record.coverage_ratio < 0.3:
             evidence = []
             if turn_record.evidence:
-                evidence.append({"type": "answer", "turn": turn, "quote": turn_record.evidence[0].get("quote", "")})
+                quote = turn_record.evidence[0].get("quote", "")
+                if quote:
+                    evidence.append({"type": "answer", "turn": turn, "quote": quote})
             # Get area name without enum representation
             area_name = turn_record.area.value if hasattr(turn_record.area, 'value') else str(turn_record.area)
             self.unclear.append(Note(
@@ -89,7 +91,9 @@ class NotesStore:
         if turn_record.grounded_tokens == 0:
             evidence = []
             if turn_record.evidence:
-                evidence.append({"type": "answer", "turn": turn, "quote": turn_record.evidence[0].get("quote", "")})
+                quote = turn_record.evidence[0].get("quote", "")
+                if quote:
+                    evidence.append({"type": "answer", "turn": turn, "quote": quote})
             self.unclear.append(Note(
                 text=f"Turn {turn}: Answer lacks code-grounded specifics",
                 evidence=evidence

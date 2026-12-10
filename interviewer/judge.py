@@ -211,11 +211,23 @@ def find_supporting_quotes(answer: str, anchors: List[str]) -> List[str]:
             while end < len(answer) and answer[end].isalnum():
                 end += 1
             
-            quote = answer[start:end].strip()
+            quote = _trim_to_word_boundary(answer[start:end].strip())
             if quote and quote not in quotes:
                 quotes.append(quote)
     
     return quotes
+
+
+def _trim_to_word_boundary(text: str, max_len: int = 500) -> str:
+    """Trim text to word boundary within max_len characters."""
+    if len(text) <= max_len:
+        return text
+    # Find the last space within max_len
+    trimmed = text[:max_len]
+    last_space = trimmed.rfind(' ')
+    if last_space > max_len // 2:  # Only trim if we don't lose too much
+        return trimmed[:last_space].strip()
+    return trimmed.strip()
 
 
 def find_contradicting_code(fact: AnswerKeyFact, retrieval_index: Any, contradiction_details: List[str] = None) -> List[Evidence]:
@@ -338,7 +350,13 @@ def grade_fact_deterministic(
         'structured', 'handles', 'cases', 'learned', 'building', 'robust', 'handle', 'structur', 'modules', 'not',
         # Additional common words from repo identifiers
         'file', 'server', 'called', 'using', 'service', 'web', 'boot', 'called', 'with', 'file', 'server',
-        'and', 'the', 'is', 'it', 'this', 'that', 'for', 'of', 'to', 'in', 'on', 'at', 'by', 'from', 'as'}
+        'and', 'the', 'is', 'it', 'this', 'that', 'for', 'of', 'to', 'in', 'on', 'at', 'by', 'from', 'as',
+        # Common verbs and cognitive words that appear in repo identifiers
+        'remember', 'forget', 'recall', 'know', 'think', 'believe', 'understand', 'expect', 'want', 'need',
+        'like', 'use', 'work', 'run', 'start', 'stop', 'begin', 'end', 'create', 'delete', 'update',
+        'read', 'write', 'open', 'close', 'save', 'load', 'send', 'receive', 'get', 'set', 'add',
+        'remove', 'check', 'validate', 'parse', 'format', 'convert', 'transform', 'process',
+        'handle', 'manage', 'control', 'execute', 'perform', 'calculate', 'compute', 'generate'}
     
     # Extract identifiers from answer that exist in repo
     repo_idents = set()
@@ -489,9 +507,20 @@ def grade_fact_deterministic(
             for ident in ident_matches:
                 idx = answer_lower.find(ident)
                 if idx >= 0:
-                    start = max(0, idx - 50)
-                    end = min(len(answer), idx + len(ident) + 50)
-                    quote = answer[start:end].strip()
+                    # Find sentence boundaries
+                    start = idx
+                    while start > 0 and answer[start-1] not in '.!?':
+                        start -= 1
+                    if start > 0:
+                        start += 1
+                    
+                    end = idx + len(ident)
+                    while end < len(answer) and answer[end] not in '.!?':
+                        end += 1
+                    if end < len(answer):
+                        end += 1
+                    
+                    quote = _trim_to_word_boundary(answer[start:end].strip())
                     if quote and quote not in repo_anchor_quotes:
                         repo_anchor_quotes.append(quote)
         
@@ -524,9 +553,20 @@ def grade_fact_deterministic(
             for term in contradicted_terms:
                 idx = answer_lower.find(term)
                 if idx >= 0:
-                    start = max(0, idx - 50)
-                    end = min(len(answer), idx + len(term) + 50)
-                    quote = answer[start:end].strip()
+                    # Find sentence boundaries - look for period, question mark, exclamation mark
+                    start = idx
+                    while start > 0 and answer[start-1] not in '.!?':
+                        start -= 1
+                    if start > 0:
+                        start += 1  # Move past the punctuation
+                    
+                    end = idx + len(term)
+                    while end < len(answer) and answer[end] not in '.!?':
+                        end += 1
+                    if end < len(answer):
+                        end += 1  # Include the punctuation
+                    
+                    quote = _trim_to_word_boundary(answer[start:end].strip())
                     if quote and quote not in contradicted_quotes:
                         contradicted_quotes.append(quote)
         

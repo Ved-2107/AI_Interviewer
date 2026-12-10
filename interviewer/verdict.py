@@ -270,6 +270,9 @@ def compute_job_fit(
     # Get head commit for default repo (would need git_facts, use placeholder for now)
     default_commit = "0" * 40
     
+    # Minimum coverage threshold for a turn to count as "interview evidence" for job_fit
+    MIN_JOB_FIT_COVERAGE = 0.30  # H6_PARTIAL_COVERAGE
+    
     for i, req in enumerate(jd_requirements):
         req_id = f"R{i+1:03d}"
         
@@ -282,15 +285,17 @@ def compute_job_fit(
             evidence = [{"type": "job_description", "quote": req}]
         else:
             # Compute level from turns - require interview evidence for level >= 2
+            # A turn counts as "interview evidence" only if it has meaningful coverage (>= 30%)
             covered = sum(1 for t in req_turns if t.coverage_ratio >= 0.6)
+            partial_covered = sum(1 for t in req_turns if t.coverage_ratio >= MIN_JOB_FIT_COVERAGE)
             total = len(req_turns)
             
-            # Check if there are any real interview answers (non-zero coverage)
-            has_interview_evidence = any(t.coverage_ratio > 0 for t in req_turns)
+            # Check if there are any real interview answers (meaningful coverage >= 30%)
+            has_interview_evidence = any(t.coverage_ratio >= MIN_JOB_FIT_COVERAGE for t in req_turns)
             
             if covered == total and total > 0 and has_interview_evidence:
                 level = 3  # Strong evidence - all tagged turns have good coverage
-            elif covered > 0 and has_interview_evidence:
+            elif partial_covered > 0 and has_interview_evidence:
                 level = 2
             else:
                 level = 1 if has_interview_evidence else None
