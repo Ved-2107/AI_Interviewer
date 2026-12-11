@@ -255,6 +255,32 @@ def compute_overall_verdict(project_verdicts: List[ProjectVerdict], projects: Li
         return Verdict.INCONCLUSIVE, evidence
 
 
+import re
+from typing import List, Dict, Any, Optional, Set, Union
+from interviewer.types import (
+    Verdict, SkillLevel, Evidence, TurnRecord, ProjectVerdict, Skill,
+    JobFitItem, Heuristic, Area, Report
+)
+from interviewer.notes import NotesStore
+
+
+def _extract_req_keywords(req: str) -> Set[str]:
+    """Extract key terms from a job requirement for topical matching."""
+    # Remove common words and extract meaningful terms
+    stopwords = {'you', 'have', 'can', 'with', 'and', 'or', 'the', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'of', 'your', 'own', 'as', 'is', 'are', 'be', 'been', 'being', 'was', 'were', 'has', 'has', 'had', 'do', 'does', 'did', 'doing', 'done', 'can', 'could', 'will', 'would', 'should', 'may', 'might', 'must', 'shall', 'a', 'an', 'the', 'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'as', 'or', 'but', 'if', 'then', 'than', 'that', 'this', 'these', 'those', 'my', 'your', 'our', 'their', 'his', 'her', 'its', 'am', 'is', 'are', 'was', 'were', 'been', 'be', 'have', 'has', 'had', 'do', 'does', 'did', 'done', 'make', 'made', 'take', 'took', 'give', 'gave', 'get', 'got', 'use', 'used', 'using', 'work', 'worked', 'working', 'write', 'wrote', 'written', 'read', 'read', 'run', 'ran', 'start', 'started', 'stop', 'stopped', 'begin', 'began', 'beginning', 'end', 'ended', 'create', 'created', 'creating', 'delete', 'deleted', 'update', 'updated', 'read', 'read', 'open', 'opened', 'close', 'closed', 'save', 'saved', 'load', 'loaded', 'send', 'sent', 'receive', 'received', 'get', 'set', 'add', 'remove', 'check', 'validate', 'parse', 'format', 'convert', 'transform', 'process', 'handle', 'manage', 'control', 'execute', 'perform', 'calculate', 'compute', 'generate'}
+    words = re.findall(r'\b[a-zA-Z]{3,}\b', req.lower())
+    return {w for w in words if w not in stopwords and len(w) > 2}
+
+
+def _answer_matches_requirement(answer: str, req: str) -> bool:
+    """Check if answer text contains terms relevant to the requirement."""
+    keywords = _extract_req_keywords(req)
+    answer_lower = answer.lower()
+    matches = sum(1 for kw in keywords if kw in answer_lower)
+    # Require at least 2 keyword matches for topical relevance
+    return matches >= 2
+
+
 def compute_job_fit(
     jd_requirements: List[str],
     turn_records: List[TurnRecord],
@@ -286,16 +312,28 @@ def compute_job_fit(
         else:
             # Compute level from turns - require interview evidence for level >= 2
             # A turn counts as "interview evidence" only if it has meaningful coverage (>= 30%)
-            covered = sum(1 for t in req_turns if t.coverage_ratio >= 0.6)
-            partial_covered = sum(1 for t in req_turns if t.coverage_ratio >= MIN_JOB_FIT_COVERAGE)
+            # AND the answer text is topically relevant to the requirement
+            covered = 0
+            partial_covered = 0
             total = len(req_turns)
             
-            # Check if there are any real interview answers (meaningful coverage >= 30%)
-            has_interview_evidence = any(t.coverage_ratio >= MIN_JOB_FIT_COVERAGE for t in req_turns)
+            for t in req_turns:
+                # Check if this turn has meaningful coverage AND topical relevance
+                has_coverage = t.coverage_ratio >= 0.6
+                has_partial = t.coverage_ratio >= 0.3
+                is_relevant = _answer_matches_requirement(t.answer, req)
+                
+                if has_coverage and is_relevant:
+                    covered += 1
+                if has_partial and is_relevant:
+                    partial_covered += 1
             
-            if covered == total and total > 0 and has_interview_evidence:
-                level = 3  # Strong evidence - all tagged turns have good coverage
-            elif partial_covered > 0 and has_interview_evidence:
+            total_relevant = sum(1 for t in req_turns if _answer_matches_requirement(t.answer, req))
+            has_interview_evidence = any(t.coverage_ratio >= 0.3 and _answer_matches_requirement(t.answer, req) for t in req_turns)
+            
+            if total > 0 and covered == total and has_interview_evidence:
+                level = 3  # Strong evidence - all tagged turns have good coverage and are relevant
+            elif sum(1 for t in req_turns if t.coverage_ratio >= 0.3 and _answer_matches_requirement(t.answer, req)) > 0 and has_interview_evidence:
                 level = 2
             else:
                 level = 1 if has_interview_evidence else None

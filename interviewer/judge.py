@@ -88,10 +88,10 @@ def grade_answer(
             # Guard: verify labels with deterministic checks
             label = guard_label(label, fact, clean_answer, grounded_tokens, retrieval_index)
             # Get quotes from deterministic grading for evidence
-            _, quotes, _ = grade_fact_deterministic(fact, clean_answer, retrieval_index)
+            _, quotes, _ = grade_fact_deterministic(fact, answer, retrieval_index, clean_answer=clean_answer)
         else:
             # Pure deterministic grading
-            label, quotes, _ = grade_fact_deterministic(fact, clean_answer, retrieval_index)
+            label, quotes, _ = grade_fact_deterministic(fact, answer, retrieval_index, clean_answer=clean_answer)
         
         # Collect evidence
         evidence = []
@@ -108,7 +108,7 @@ def grade_answer(
             # Find contradicting code evidence
             # We need to get contradiction details from the deterministic grading
             # Re-run grading to get details (or we could cache them)
-            _, _, contradiction_details = grade_fact_deterministic(fact, clean_answer, retrieval_index)
+            _, _, contradiction_details = grade_fact_deterministic(fact, answer, retrieval_index, clean_answer=clean_answer)
             code_ev = find_contradicting_code(fact, retrieval_index, contradiction_details)
             if code_ev:
                 evidence.extend(code_ev)
@@ -331,14 +331,21 @@ def find_contradicting_code(fact: AnswerKeyFact, retrieval_index: Any, contradic
 def grade_fact_deterministic(
     fact: AnswerKeyFact,
     answer: str,
-    retrieval_index: Any
-) -> tuple[str, List[str]]:
+    retrieval_index: Any,
+    clean_answer: str = None
+) -> tuple[str, List[str], List[str]]:
     """
     Deterministic grading of a fact against an answer.
-    Returns (label, supporting_quotes).
+    Returns (label, supporting_quotes, contradiction_details).
     Label is one of: present, partial, absent, contradicted.
     """
-    answer_lower = answer.lower()
+    # Use raw answer for quote extraction, clean_answer for grading logic
+    raw_answer = answer
+    clean_answer = clean_answer if clean_answer is not None else answer
+    # Use clean_answer for grading logic (identifiers, anchors, etc.)
+    clean_lower = clean_answer.lower()
+    # Use raw answer for quote extraction
+    raw_lower = answer.lower()
     anchors = [a.lower() for a in fact.anchors]
     
     # Stopwords to filter from ident_matches and anchor matching
@@ -382,11 +389,11 @@ def grade_fact_deterministic(
     # Check anchor matches (direct anchor word presence) - exclude stopwords
     anchor_matches = []
     for anchor in anchors:
-        if anchor in answer_lower and anchor not in stopwords:
+        if anchor in clean_lower and anchor not in stopwords:
             anchor_matches.append(anchor)
     
     # Check identifier matches (repo-grounded) - only count those NOT already covered by anchor matches, exclude stopwords
-    ident_matches = [i for i in repo_idents if i in answer_lower and i not in [a for a in anchors if a in answer_lower]]
+    ident_matches = [i for i in repo_idents if i in clean_lower and i not in [a for a in anchors if a in clean_lower]]
     
     # Check number matches (if fact has numbers in anchors)
     fact_numbers = set()
@@ -496,7 +503,7 @@ def grade_fact_deterministic(
         
         # Count meaningful anchor matches (exclude stopwords)
         meaningful_anchors = [a for a in anchors if a.lower() not in stopwords]
-        meaningful_anchor_count = sum(1 for a in anchors if a in answer_lower and a.lower() not in stopwords)
+        meaningful_anchor_count = sum(1 for a in anchors if a in clean_lower and a.lower() not in stopwords)
         
         # Score the match (positive evidence)
         total_anchor_weight = max(1, len(anchors))  # Use total anchors, not just meaningful ones
@@ -511,7 +518,7 @@ def grade_fact_deterministic(
         repo_anchor_quotes = []
         if ident_matches:
             for ident in ident_matches:
-                idx = answer_lower.find(ident)
+                idx = clean_lower.find(ident)
                 if idx >= 0:
                     # Find sentence boundaries
                     start = idx
@@ -557,7 +564,7 @@ def grade_fact_deterministic(
                         contradicted_terms.add(fm)
             
             for term in contradicted_terms:
-                idx = answer_lower.find(term)
+                idx = clean_lower.find(term)
                 if idx >= 0:
                     # Find sentence boundaries - look for period, question mark, exclamation mark
                     start = idx
